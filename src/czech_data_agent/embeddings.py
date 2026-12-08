@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+import threading
 from functools import cached_property
 from pathlib import Path
 from typing import Protocol
@@ -60,7 +61,9 @@ class CachedEmbedder:
         self.inner = inner
         self.name = inner.name
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path)
+        # The HTTP server calls tools from worker threads: share one connection, one at a time.
+        self._db = sqlite3.connect(path, check_same_thread=False)
+        self._lock = threading.Lock()
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS vectors (model TEXT, kind TEXT, hash TEXT, vector BLOB,"
             " PRIMARY KEY (model, kind, hash))"
@@ -71,6 +74,12 @@ class CachedEmbedder:
         return hashlib.sha256(text.encode()).hexdigest()
 
     def _lookup(self, kind: str, hashes: list[str]) -> dict[str, list[float]]:
+        found: dict[str, list[float]] = {}
+        with self._lock:
+            found.update(self._lookup_locked(kind, hashes))
+        return found
+
+    def _lookup_locked(self, kind: str, hashes: list[str]) -> dict[str, list[float]]:
         found: dict[str, list[float]] = {}
         for start in range(0, len(hashes), 500):
             chunk = hashes[start : start + 500]
@@ -83,11 +92,10 @@ class CachedEmbedder:
         return found
 
     def _store(self, kind: str, items: list[tuple[str, list[float]]]) -> None:
-        self._db.executemany(
-            "INSERT OR REPLACE INTO vectors VALUES (?, ?, ?, ?)",
-            [(self.name, kind, h, np.asarray(v, dtype=np.float32).tobytes()) for h, v in items],
-        )
-        self._db.commit()
+        rows = [(self.name, kind, h, np.asarray(v, dtype=np.float32).tobytes()) for h, v in items]
+        with self._lock:
+            self._db.executemany("INSERT OR REPLACE INTO vectors VALUES (?, ?, ?, ?)", rows)
+            self._db.commit()
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         hashes = [self._hash(t) for t in texts]

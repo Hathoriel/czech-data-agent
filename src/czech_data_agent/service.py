@@ -17,7 +17,7 @@ from .embeddings import CachedEmbedder, Embedder, SentenceTransformerEmbedder
 from .entries import load_entries
 from .models import Dataset, Distribution, SearchEntry
 from .search import DenseIndex, Filters, HybridSearcher, MemberMatch, Mode
-from .tables import DataError, Preview, QueryResult, TableStore
+from .tables import DataError, Limits, Preview, QueryResult, TableStore
 
 # The MCP client may start the server from any working directory, so the default is
 # anchored to the repository, not the cwd.
@@ -148,6 +148,13 @@ def summarize(e: SearchEntry, description_chars: int = 300) -> EntrySummary:
     )
 
 
+def _limits_from_env() -> Limits:
+    # Hosts with a request deadline (Apify: 5 min) shorten the download timeout so that
+    # download + query still fit (ADR 0006).
+    timeout = os.environ.get("CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S")
+    return Limits(download_timeout_s=float(timeout)) if timeout else Limits()
+
+
 class CatalogService:
     def __init__(
         self,
@@ -156,7 +163,7 @@ class CatalogService:
         tables: TableStore | None = None,
     ) -> None:
         self.paths = paths
-        self.tables = tables or TableStore(paths.cache)
+        self.tables = tables or TableStore(paths.cache, _limits_from_env())
         self._urls: dict[str, str] | None = None  # Distribution IRI or URL → URL to fetch
         self.datasets: dict[str, Dataset] = load_snapshot(paths.snapshot)
         self.entries: dict[str, SearchEntry] = load_entries(paths.entries)

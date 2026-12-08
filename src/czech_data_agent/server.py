@@ -6,8 +6,10 @@ from functools import cache
 from typing import Annotated
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from .hosting import billing_middleware
 from .models import THEME_LABELS_CS
 from .search import MemberMatch
 from .service import CatalogService, DatasetDetail, EntrySummary, GroupDetail, PublisherCount
@@ -27,6 +29,7 @@ mcp = MCPServer(
         "queryable_only to find only such datasets. Always cite the dataset's catalog_url and "
         "say how recent the data is (fetched_at, the temporal range)."
     ),
+    middleware=[billing_middleware],
 )
 
 
@@ -74,10 +77,12 @@ def search_datasets(
 @mcp.tool()
 def get_dataset(
     id: Annotated[str, Field(description="Dataset IRI, series IRI or family id from a search.")],
-) -> GroupDetail | DatasetDetail | str:
+) -> GroupDetail | DatasetDetail:
     """Detail of a dataset (with every distribution's download URL) or of a series/family
     (with its 50 most recent members; use search_members to find a specific one)."""
-    return service().get(id) or f"Nothing with id {id} in the catalog snapshot."
+    if found := service().get(id):
+        return found
+    raise ToolError(f"Nothing with id {id} in the catalog snapshot.")
 
 
 @mcp.tool()
@@ -85,10 +90,12 @@ def search_members(
     id: Annotated[str, Field(description="Series IRI or family id.")],
     query: Annotated[str, Field(description="E.g. a place, year or period: 'Humpolec', '2016'.")],
     limit: Annotated[int, Field(ge=1, le=50)] = 10,
-) -> list[MemberMatch] | str:
+) -> list[MemberMatch]:
     """Find the members of a series or family that match a place, year or other detail."""
     found = service().search_members(id, query, limit)
-    return found if found is not None else f"Nothing with id {id} in the catalog snapshot."
+    if found is None:
+        raise ToolError(f"Nothing with id {id} in the catalog snapshot.")
+    return found
 
 
 @mcp.tool()
@@ -116,7 +123,7 @@ def preview_data(
     refresh: Annotated[
         bool, Field(description="Download again even if a recent copy is cached.")
     ] = False,
-) -> Preview | str:
+) -> Preview:
     """Download a distribution (cached; ZIPs unpacked), load its tables and show each table's
     name, row count, columns with types and a few sample rows. Call this before query_data to
     learn the table and column names. Czech CSV quirks (Windows-1250, semicolons, decimal
@@ -124,7 +131,7 @@ def preview_data(
     try:
         return service().preview(distribution, refresh=refresh)
     except DataError as e:
-        return f"Could not load the data: {e}"
+        raise ToolError(f"Could not load the data: {e}") from e
 
 
 @mcp.tool()
@@ -138,14 +145,14 @@ def query_data(
         ),
     ],
     max_rows: Annotated[int, Field(ge=1, le=1000)] = 200,
-) -> QueryResult | str:
+) -> QueryResult:
     """Run read-only DuckDB SQL on a distribution's tables and return the rows. Aggregate in SQL
     (GROUP BY, SUM, filters) instead of fetching raw rows. Downloads the data first if needed.
     Queries cannot read other files or the network and stop after 30 seconds."""
     try:
         return service().query(distribution, sql, max_rows)
     except DataError as e:
-        return f"Query failed: {e}"
+        raise ToolError(f"Query failed: {e}") from e
 
 
 @mcp.tool()
@@ -155,5 +162,10 @@ def catalog_info() -> dict:
     return service().info()
 
 
-def run() -> None:
-    mcp.run("stdio")
+def run(http: bool = False) -> None:
+    if http:
+        from .hosting import run_http
+
+        run_http()
+    else:
+        mcp.run("stdio")

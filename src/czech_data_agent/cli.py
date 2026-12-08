@@ -157,11 +157,94 @@ def evaluate(
 
 
 @app.command()
-def serve() -> None:
-    """Run the MCP server over stdio."""
+def ask(
+    question: str = typer.Argument(None, help="Omit for an interactive conversation."),
+    model: str = typer.Option("claude-opus-5-5", help="Claude model for the agent."),
+    effort: str = typer.Option("medium", help="low | medium | high | xhigh | max"),
+    mcp_url: str = typer.Option(None, help="Remote MCP server (e.g. the Apify Actor's /mcp URL)."),
+    mcp_token: str = typer.Option(None, envvar="APIFY_TOKEN", help="Token for --mcp-url."),
+) -> None:
+    """Answer a question with the LangGraph agent (needs ANTHROPIC_API_KEY)."""
+    import asyncio
+
+    from .agent import Agent
+
+    def show(node: str, message) -> None:
+        for call in getattr(message, "tool_calls", None) or []:
+            args = json.dumps(call["args"], ensure_ascii=False)
+            typer.secho(f"  → {call['name']} {args[:160]}", fg="cyan")
+        if node == "tools" and getattr(message, "status", "") == "error":
+            typer.secho(f"  ✗ {str(message.content)[:160]}", fg="yellow")
+
+    async def main() -> None:
+        async with await Agent.connect(model, effort, mcp_url, mcp_token) as agent:
+            pending = question
+            while True:
+                if not pending:
+                    pending = typer.prompt("\n?", default="", show_default=False)
+                    if not pending:
+                        return
+                answer = await agent.ask(pending, thread="cli", on_step=show)
+                typer.echo(f"\n{answer.text}\n")
+                typer.secho(
+                    f"{answer.steps} steps, {len(answer.tool_calls)} tool calls, "
+                    f"{answer.input_tokens:,} in / {answer.output_tokens:,} out tokens",
+                    dim=True,
+                )
+                if question:
+                    return
+                pending = None
+
+    asyncio.run(main())
+
+
+@app.command("evaluate-agent")
+def evaluate_agent(
+    model: str = typer.Option("claude-opus-5-5"),
+    effort: str = typer.Option("medium"),
+    limit: int = typer.Option(None, help="Only the first N questions."),
+) -> None:
+    """Run the agent on eval/answer_questions.json and grade the answers (costs API tokens)."""
+    import asyncio
+
+    from .agent import Agent
+    from .answer_eval import evaluate, load_cases
+
+    cases = load_cases()[:limit]
+
+    def show(g) -> None:
+        mark = "✓" if g.correct else "✗"
+        typer.echo(
+            f"{mark} {g.case.question[:70]:<70} {g.seconds:5.0f}s {len(g.answer.tool_calls):2d} calls"
+            f"  source={'yes' if g.source_used else 'no '}"
+            + (f"  missing={g.missing}" if g.missing else "")
+        )
+
+    async def main():
+        async with await Agent.connect(model, effort) as agent:
+            return await evaluate(agent, cases, on_case=show)
+
+    results = asyncio.run(main())
+    n = len(results)
+    tokens_in = sum(g.answer.input_tokens for g in results)
+    tokens_out = sum(g.answer.output_tokens for g in results)
+    typer.echo(
+        f"\n{model} ({effort}): correct {sum(g.correct for g in results)}/{n}, "
+        f"right source {sum(g.source_used for g in results)}/{n}, "
+        f"{sum(len(g.answer.tool_calls) for g in results) / n:.1f} tool calls and "
+        f"{sum(g.seconds for g in results) / n:.0f} s per question, "
+        f"{tokens_in:,} in / {tokens_out:,} out tokens"
+    )
+
+
+@app.command()
+def serve(
+    http: bool = typer.Option(False, help="Serve streamable HTTP on /mcp (Apify, remote clients)."),
+) -> None:
+    """Run the MCP server: stdio for local clients, --http for remote ones."""
     from .server import run
 
-    run()
+    run(http=http)
 
 
 def main() -> None:

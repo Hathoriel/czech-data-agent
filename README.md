@@ -113,6 +113,27 @@ Claude Desktop (`claude_desktop_config.json`):
 }
 ```
 
+### Over HTTP / on Apify
+
+`uv run czech-data-agent serve --http` serves the same tools as streamable HTTP on
+`http://127.0.0.1:8000/mcp`. The `Dockerfile` and `.actor/` package it as an
+[Apify](https://apify.com) Server Actor: a remote MCP server billed per tool call, with the
+embedding model and index baked in ([ADR 0006](docs/adr/0006-apify-server-actor.md)).
+
+### Ask the agent
+
+```bash
+export ANTHROPIC_API_KEY=...
+uv run czech-data-agent ask "Kolik se v Česku narodilo dětí v roce 2025?"
+uv run czech-data-agent ask            # a conversation with follow-up questions
+uv run czech-data-agent evaluate-agent # graded answers on eval/answer_questions.json
+```
+
+A LangGraph loop over the same MCP tools: it searches the catalog, previews a table, computes
+the answer in SQL, fixes its own SQL errors and cites the dataset
+([ADR 0007](docs/adr/0007-langgraph-agent-over-mcp.md)). `--mcp-url` points it at the Apify Actor
+instead of a local server.
+
 ## MCP tools
 
 | Tool | What it does |
@@ -129,7 +150,7 @@ Claude Desktop (`claude_desktop_config.json`):
 
 1. ✅ Catalog ingest, embeddings, vector search, MCP server
 2. ✅ Data access: download distributions, clean, query with DuckDB *(next: precomputed dataset profiles, adapters for APIs and folder listings)*
-3. LangGraph agent (`answer_question`) + evaluation set and metrics
+3. ✅ LangGraph agent (`ask`) + graded answer evaluation; HTTP transport and Apify Server Actor
 4. Place resolution (municipality codes) + area reports
 5. Change alerts
 

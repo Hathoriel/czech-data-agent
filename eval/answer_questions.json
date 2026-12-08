@@ -1,0 +1,33 @@
+[
+  {
+    "question": "Kolik bylo v Česku veřejně přístupných dobíjecích stanic pro elektromobily v roce 2025 a jak se to změnilo proti roku 2024?",
+    "numbers": [3740, 2950],
+    "source": "1ca415e12c39a19fe4718471942eb8c7|dobijeci-stanice"
+  },
+  {
+    "question": "Kolik se v Česku narodilo dětí v roce 2025?",
+    "numbers": [77636],
+    "source": "OBY03C|57b3fd3d46fddb74a8a6a123598f0851|data.csu.gov.cz"
+  },
+  {
+    "question": "Kolik živě narozených dětí měl Jihomoravský kraj v roce 2024?",
+    "numbers": [9868],
+    "source": "OBY03C|data.csu.gov.cz"
+  },
+  {
+    "question": "Kolik bytů bylo v Česku dokončeno od ledna do října 2026?",
+    "numbers": [28809],
+    "source": "STA09B1|b96aee1371a2cdc479c05bb13c42da9d|data.csu.gov.cz"
+  },
+  {
+    "question": "Kolik parkovacích automatů je v Praze?",
+    "numbers": [1337],
+    "source": "0299991dd605a88e4cb93a66dc2a01a7|2b49ad1ad0bb4892bcb54acfb978456a"
+  },
+  {
+    "question": "Ve kterém obvodu Ostravy bylo v prosinci 2019 nejvíc čipovaných psů a kolik?",
+    "numbers": [5914],
+    "words": ["Ostrava[- ]Jih|Jih"],
+    "source": "2a878d9564b9d4cf9ee52f9f60e2f5ad|casovy-vyvoj-psu"
+  }
+]

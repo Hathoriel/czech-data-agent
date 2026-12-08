@@ -52,3 +52,12 @@ def test_cached_embedder_keeps_queries_apart_from_documents(tmp_path, embedder):
     calls = embedder.calls
     cached.embed_query("text")
     assert embedder.calls == calls + 1
+
+
+def test_cached_embedder_works_from_other_threads(tmp_path, embedder):
+    from concurrent.futures import ThreadPoolExecutor
+
+    cached = CachedEmbedder(embedder, tmp_path / "cache.sqlite")
+    with ThreadPoolExecutor(4) as pool:
+        vectors = list(pool.map(cached.embed_query, ["a", "b", "a", "c"] * 5))
+    assert vectors[0] == vectors[2]

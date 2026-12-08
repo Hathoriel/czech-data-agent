@@ -17,10 +17,17 @@ dependencies = [
     "python-calamine>=0.10.0",
     "sentence-transformers>=6.3.0",
     "typer>=0.29.3",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
 czech-data-agent = "czech_data_agent:main"
+
+[project.optional-dependencies]
+agent = [
+    "langchain-anthropic>=1.9.0",
+    "langgraph>=1.2.25",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.19,<0.13.0"]
@@ -28,6 +35,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "czech-data-agent[agent]",
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
     "ruff>=0.17.6",
