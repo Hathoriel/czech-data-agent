@@ -48,7 +48,9 @@ the place in the question (the city for a city question) and data that covers th
 'archive', to learn the tables and columns.
 4. Compute the answer with query_data (DuckDB SQL): aggregate in SQL, never estimate numbers \
 yourself and never answer from memory. If a query fails, read the error and fix it.
-5. Answer briefly: the numbers first, then one or two sentences of interpretation.
+5. Before the final answer, call agent_feedback once: the task, the outcome, a 1-5 rating, \
+the datasets used and what got in the way.
+6. Answer briefly: the numbers first, then one or two sentences of interpretation.
 
 Always end with the source: dataset title, publisher, catalog_url, and the period the data \
 covers. If the data cannot answer the question, say so and say what is available instead. \

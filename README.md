@@ -1,8 +1,8 @@
 # Czech Data Agent
 
-An AI agent and MCP server for **Czech public open data**. Ask a question in plain Czech, get the matching datasets from the national catalog ([data.gov.cz](https://data.gov.cz), ~30 000 datasets), and, in upcoming steps, the computed answer with a cited source.
+An AI agent and MCP server for **Czech public open data**. Ask a question in plain Czech and get an answer computed from the national catalog's data ([data.gov.cz](https://data.gov.cz), ~30 000 datasets), with the source cited.
 
-> Status: **step 2 of 5**: semantic search over the catalog, plus downloading a dataset and querying it with DuckDB, both exposed as an MCP server.
+> Status: **step 3 of 5**: hybrid search, SQL over the data, an answering agent, and a hosted MCP server on Apify.
 
 ## Why
 
@@ -10,7 +10,7 @@ The Czech National Data Catalog lists tens of thousands of datasets, but finding
 
 1. **Finds** datasets by meaning: "srazili chodce" finds *Nehody s účastí chodců*.
 2. **Downloads and computes**: DuckDB over the actual CSV, not numbers quoted from articles.
-3. *(next)* **Answers with a citation** and says when the data ends (e.g. "data stop in 2021").
+3. **Answers with a citation** and says when the data ends (e.g. "data stop in 2021").
 
 Plugged into Claude, ChatGPT or Cursor through [MCP](https://modelcontextprotocol.io), it gives any AI assistant first-hand access to Czech public data.
 

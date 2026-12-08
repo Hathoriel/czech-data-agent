@@ -67,3 +67,14 @@ def service(paths: Paths, embedder: BagOfWordsEmbedder) -> CatalogService:
     svc = CatalogService(paths, embedder)
     svc.dense.build(svc.entries.values())
     return svc
+
+
+@pytest.fixture(autouse=True)
+def usage_folder(tmp_path, monkeypatch):
+    """Keep every test's usage log in its own folder, never in data/usage."""
+    from czech_data_agent import usage
+
+    folder = tmp_path / "usage"
+    monkeypatch.setenv("CZECH_DATA_AGENT_USAGE_DIR", str(folder))
+    monkeypatch.setattr(usage, "_log", None)
+    return folder

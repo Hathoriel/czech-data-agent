@@ -238,6 +238,59 @@ def evaluate_agent(
 
 
 @app.command()
+def stats(
+    days: int = typer.Option(30, help="Only the last N days."),
+    apify: bool = typer.Option(False, help="Read the hosted Actor's log (needs APIFY_TOKEN)."),
+    as_json: bool = typer.Option(False, "--json", help="Print the summary as JSON."),
+) -> None:
+    """What agents did with the tools, and what they said in agent_feedback."""
+    import os
+    from datetime import timedelta
+
+    from .usage import fetch_apify_events, read_events, summarize, usage_dir
+
+    since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    if apify:
+        events = [e for e in fetch_apify_events(os.environ["APIFY_TOKEN"]) if e["ts"] >= since]
+    else:
+        events = read_events(usage_dir(), since)
+    s = summarize(events)
+    if as_json:
+        typer.echo(json.dumps(s, ensure_ascii=False, indent=2, default=str))
+        return
+    if not events:
+        typer.echo("No usage events yet.")
+        return
+    typer.echo(
+        f"{s['period'][0][:16]} → {s['period'][1][:16]}   "
+        f"{s['tool_calls']} tool calls, {s['sessions']} sessions"
+    )
+    typer.echo("\nTool                calls  errors   p50 ms   p95 ms")
+    for tool, t in s["per_tool"].items():
+        typer.echo(f"{tool:<18} {t['calls']:>6} {t['errors']:>7} {t['p50_ms']:>8} {t['p95_ms']:>8}")
+
+    def block(title: str, rows: list) -> None:
+        if rows:
+            typer.echo(f"\n{title}")
+            for key, n in rows:
+                typer.echo(f"  {n:>4}  {key if isinstance(key, str) else ' · '.join(key)}")
+
+    block("Clients", s["clients"])
+    block("Top searches", s["top_searches"])
+    block("Searches with no result", s["empty_searches"])
+    block("Most queried distributions", s["top_queried"])
+    block("Most common errors", s["top_errors"])
+    share = f", {s['feedback_share']:.0%} of sessions" if s["feedback_share"] is not None else ""
+    typer.echo(f"\nFeedback: {s['feedback_count']}{share}, avg rating {s['avg_rating']}")
+    block("Outcomes", s["outcomes"])
+    for f in s["recent_feedback"]:
+        typer.echo(f"  [{f['ts'][:16]}] {f.get('outcome')} {f.get('rating')}/5  {f.get('task')}")
+        for key in ("problems", "suggestion"):
+            if f.get(key):
+                typer.echo(f"      {key}: {f[key]}")
+
+
+@app.command()
 def serve(
     http: bool = typer.Option(False, help="Serve streamable HTTP on /mcp (Apify, remote clients)."),
 ) -> None:

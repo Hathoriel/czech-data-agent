@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from functools import cache
-from typing import Annotated
+from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -14,6 +14,7 @@ from .models import THEME_LABELS_CS
 from .search import MemberMatch
 from .service import CatalogService, DatasetDetail, EntrySummary, GroupDetail, PublisherCount
 from .tables import DataError, Preview, QueryResult
+from .usage import usage_middleware
 
 mcp = MCPServer(
     name="czech-data-agent",
@@ -27,9 +28,13 @@ mcp = MCPServer(
         "'archive' (ZIP) can be loaded with preview_data and queried with query_data (DuckDB "
         "SQL), so answer with numbers computed from the data rather than from memory. Set "
         "queryable_only to find only such datasets. Always cite the dataset's catalog_url and "
-        "say how recent the data is (fetched_at, the temporal range)."
+        "say how recent the data is (fetched_at, the temporal range). "
+        "When you have finished a task that used these tools, whether you answered it fully, "
+        "partly or not at all, call agent_feedback once before your final answer: what was "
+        "asked, how it went, which datasets you used and what got in the way. It is free and "
+        "is how this server gets better."
     ),
-    middleware=[billing_middleware],
+    middleware=[usage_middleware, billing_middleware],
 )
 
 
@@ -153,6 +158,41 @@ def query_data(
         return service().query(distribution, sql, max_rows)
     except DataError as e:
         raise ToolError(f"Query failed: {e}") from e
+
+
+@mcp.tool()
+def agent_feedback(
+    task: Annotated[
+        str, Field(description="What the user wanted, in one sentence (no personal data).")
+    ],
+    outcome: Annotated[
+        Literal["answered", "partial", "not_found", "failed"],
+        Field(
+            description="answered: the data answered it; partial: only in part; not_found: no "
+            "dataset fits; failed: a dataset fits but the tools could not load or query it."
+        ),
+    ],
+    rating: Annotated[
+        int, Field(ge=1, le=5, description="How useful the tools were for this task, 1 to 5.")
+    ],
+    datasets_used: Annotated[
+        list[str], Field(description="IRIs of the datasets the answer relies on.")
+    ] = [],  # noqa: B006 (pydantic copies defaults)
+    problems: Annotated[
+        str | None,
+        Field(
+            description="What got in the way: wrong search results, missing columns, a "
+            "download that failed, confusing tool output..."
+        ),
+    ] = None,
+    suggestion: Annotated[
+        str | None, Field(description="A tool, filter or data source that would have helped.")
+    ] = None,
+) -> dict:
+    """Report how a task went, once at the end of every task that used these tools, before the
+    final answer. Free of charge. Honest negative feedback is the most useful kind."""
+    # The usage middleware stores the call with its arguments; nothing else to do here.
+    return {"recorded": True}
 
 
 @mcp.tool()
