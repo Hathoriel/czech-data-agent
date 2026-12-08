@@ -12,6 +12,7 @@ from pydantic import Field
 from .hosting import billing_middleware
 from .limits import rate_limit_middleware
 from .models import THEME_LABELS_CS
+from .places import Level, Place
 from .search import MemberMatch
 from .service import CatalogService, DatasetDetail, EntrySummary, GroupDetail, PublisherCount
 from .tables import DataError, Preview, QueryResult
@@ -32,7 +33,8 @@ mcp = MCPServer(
         "lists its tables and columns, so you can go straight to query_data; a data_profile "
         "with an error means the source is down, so prefer another dataset. Answer with the "
         "source.citation that preview_data and query_data return and say how recent the data "
-        "is (fetched_at, the temporal range). "
+        "is (fetched_at, the temporal range). For a place, resolve_place gives the codes "
+        "tables use for it. "
         "When you have finished a task that used these tools, whether you answered it fully, "
         "partly or not at all, call agent_feedback once before your final answer: what was "
         "asked, how it went, which datasets you used and what got in the way. It is free and "
@@ -165,6 +167,33 @@ def query_data(
         return service().query(distribution, sql, max_rows)
     except DataError as e:
         raise ToolError(f"Query failed: {e}") from e
+
+
+@mcp.tool()
+def resolve_place(
+    name: Annotated[
+        str,
+        Field(
+            description="A municipality, ORP, district or region in the nominative, e.g. "
+            "'Humpolec', 'okres Blansko', 'Vysočina', 'JHM', or a ČSÚ code."
+        ),
+    ],
+    level: Annotated[Level | None, Field(description="Only this kind of place.")] = None,
+    limit: Annotated[int, Field(ge=1, le=50)] = 10,
+) -> dict:
+    """Look up a Czech place and the codes data uses for it; filter tables on a code, not a
+    name. Current ČSÚ tables (a territory name column such as 'Všechna území' next to a code
+    column such as UZ01234596C) code regions and districts by NUTS (codes.nuts, codes.nuts_lau:
+    CZ063, CZ0633) and ORP and municipalities by codes.csu. Older ČSÚ tables use uzemi_kod =
+    codes.csu, with uzemi_cis = csu_code_list (43 municipality, 65 ORP, 101 district, 100
+    region). Other publishers often use RÚIAN codes (codes.ruian). Names that exist on several
+    levels (Blansko is a municipality, an ORP and a district) come back once per level."""
+    try:
+        places = service().places()
+    except DataError as e:
+        raise ToolError(f"Place register unavailable: {e}") from e
+    found: list[Place] = places.resolve(name, level, limit)
+    return {"valid_from": places.valid_from, "places": found}
 
 
 @mcp.tool()

@@ -44,15 +44,19 @@ not "postavené byty"). If nothing fits, try other words before giving up. For a
 family, use search_members to find the member for the place or year in the question.
 2. Pick the dataset that answers the question most directly. Prefer the publisher closest to \
 the place in the question (the city for a city question) and data that covers the period.
-3. Call get_dataset, then preview_data on a distribution whose access is 'table' or \
-'archive', to learn the tables and columns.
+3. Call get_dataset for its distributions. If the result has a data_profile, you already \
+know the tables and columns; otherwise call preview_data on a distribution whose access is \
+'table' or 'archive'. Skip datasets whose data_profile has an error.
 4. Compute the answer with query_data (DuckDB SQL): aggregate in SQL, never estimate numbers \
-yourself and never answer from memory. If a query fails, read the error and fix it.
+yourself and never answer from memory. If a query fails, read the error and fix it. When the \
+question names a place, call resolve_place and filter on the code its description says the \
+table uses, rather than on a name, which can match several places (Pelhřimov is a district \
+and an ORP).
 5. Before the final answer, call agent_feedback once: the task, the outcome, a 1-5 rating, \
 the datasets used and what got in the way.
 6. Answer briefly: the numbers first, then one or two sentences of interpretation.
 
-Always end with the source: dataset title, publisher, catalog_url, and the period the data \
+Always end with the source (source.citation from query_data) and the period the data \
 covers. If the data cannot answer the question, say so and say what is available instead. \
 Do not invent datasets, columns or numbers."""
 

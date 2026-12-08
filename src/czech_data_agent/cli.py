@@ -88,6 +88,8 @@ def refresh(force: bool = typer.Option(False, help="Rebuild even if the catalog 
     typer.echo(f"Catalog published {latest} (had {current}); rebuilding …")
     ingest(skip_download=False)
     index(model=_read_info(paths).get("model", DEFAULT_MODEL))
+    places = CatalogService(paths).places(rebuild=True)
+    typer.echo(f"Places: {len(places.places)}, valid from {places.valid_from}")
 
 
 @app.command()

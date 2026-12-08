@@ -16,6 +16,8 @@ from .catalog import load_snapshot
 from .embeddings import CachedEmbedder, Embedder, SentenceTransformerEmbedder
 from .entries import load_entries
 from .models import Dataset, Distribution, SearchEntry
+from .places import COLUMNS as PLACE_COLUMNS
+from .places import STRUCTURE_DATASET, Places
 from .profiles import DataProfile, ProfileStore, from_error, from_preview
 from .search import DenseIndex, Filters, HybridSearcher, MemberMatch, Mode
 from .tables import DataError, Limits, Preview, QueryResult, Source, TableStore
@@ -60,6 +62,11 @@ class Paths:
     def profiles(self) -> Path:
         """Data Profiles: tables and columns of queryable datasets."""
         return self.root / "profiles.jsonl"
+
+    @property
+    def places(self) -> Path:
+        """Municipalities, ORP, districts and regions with their codes."""
+        return self.root / "places.json"
 
     @property
     def info(self) -> Path:
@@ -179,6 +186,7 @@ class CatalogService:
         self._urls: dict[str, str] | None = None  # Distribution IRI or URL → URL to fetch
         self._owners: dict[str, str] = {}  # URL to fetch → Dataset IRI
         self.profiles = ProfileStore(paths.profiles)
+        self._places: Places | None = None
         self.datasets: dict[str, Dataset] = load_snapshot(paths.snapshot)
         self.entries: dict[str, SearchEntry] = load_entries(paths.entries)
         self.dense = DenseIndex(paths.index, embedder or default_embedder(paths))
@@ -281,6 +289,32 @@ class CatalogService:
                 "download_url exactly as get_dataset returned it"
             )
         return url
+
+    def places(self, rebuild: bool = False) -> Places:
+        """The place register; built from ČSÚ's territorial structure on first use."""
+        if self._places is None or rebuild:
+            if self.paths.places.exists() and not rebuild:
+                self._places = Places.load(self.paths.places)
+            else:
+                d = self.datasets.get(STRUCTURE_DATASET)
+                url = (
+                    next((x.url for x in d.distributions if x.access == "table"), None)
+                    if d
+                    else None
+                )
+                if url is None:
+                    raise DataError("the catalog no longer lists ČSÚ's territorial structure")
+                cols = ", ".join(PLACE_COLUMNS)
+                result = self.query(
+                    url,
+                    f"SELECT {cols} FROM data "
+                    "WHERE platnost_datum = (SELECT max(platnost_datum) FROM data)",
+                    max_rows=100_000,
+                )
+                rows = [dict(zip(result.columns, r, strict=True)) for r in result.rows]
+                self._places = Places(rows, valid_from=rows[0]["platnost_datum"] if rows else None)
+                self._places.save(self.paths.places)
+        return self._places
 
     def profile_targets(self, retry_errors: bool = False) -> list[tuple[str, str]]:
         """(Search Entry id, distribution URL) for every queryable entry without a profile.

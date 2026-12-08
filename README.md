@@ -31,7 +31,7 @@ Catalog Snapshot (30 788 datasets, 303 series)
         ▼
 weighted Reciprocal Rank Fusion (1 : 1 : 0.5)
         ▼
-MCP server: search_datasets · search_members · get_dataset · list_publishers · catalog_info
+MCP server: search_datasets · search_members · get_dataset · list_publishers · resolve_place · catalog_info
         │
         ▼  on demand, for one distribution
 download (cached, ETag) → unzip safely → fix Czech CSV quirks → DuckDB tables
@@ -150,6 +150,7 @@ instead of a local server.
 | `catalog_info()` | When the catalog was published and indexed, and how many entries it has |
 | `get_dataset(iri)` | Full detail including every distribution's download URL; for a series, its latest members |
 | `list_publishers(query?)` | Publishing authorities and how many datasets each publishes |
+| `resolve_place(name, level?)` | A municipality, ORP, district or region with its ČSÚ, NUTS/LAU and RÚIAN codes, also from inflected names ("v Brně") |
 | `preview_data(distribution, refresh?)` | Downloads a distribution (cached, ZIPs unpacked) and shows each table's rows, columns with types and sample rows |
 | `query_data(distribution, sql, max_rows?)` | Runs read-only DuckDB SQL over those tables; only URLs listed in the catalog are fetched |
 
