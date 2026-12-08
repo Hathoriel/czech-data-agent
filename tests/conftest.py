@@ -78,3 +78,35 @@ def usage_folder(tmp_path, monkeypatch):
     monkeypatch.setenv("CZECH_DATA_AGENT_USAGE_DIR", str(folder))
     monkeypatch.setattr(usage, "_log", None)
     return folder
+
+
+@pytest.fixture(autouse=True)
+def fresh_limits(monkeypatch):
+    """Each test starts with empty rate-limit buckets."""
+    from czech_data_agent import limits
+
+    monkeypatch.setattr(limits, "_limiter", None)
+
+
+@pytest.fixture
+def charges(monkeypatch):
+    """Pretend to run on Apify and record the charge requests sent to its API."""
+    sent: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append({"url": str(request.url), "body": request.read().decode()})
+        return httpx.Response(201)
+
+    import httpx
+
+    from czech_data_agent import hosting
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(
+        hosting.httpx,
+        "AsyncClient",
+        lambda **kw: real(transport=httpx.MockTransport(handler), **kw),
+    )
+    monkeypatch.setenv("ACTOR_RUN_ID", "run1")
+    monkeypatch.setenv("APIFY_TOKEN", "secret")
+    return sent

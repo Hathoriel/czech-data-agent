@@ -29,6 +29,8 @@ from typing import Any
 
 import httpx
 
+from .limits import caller_id
+
 log = logging.getLogger(__name__)
 
 FEEDBACK_TOOL = "agent_feedback"
@@ -214,6 +216,7 @@ async def usage_middleware(ctx: Any, call_next: Any) -> Any:
                     "result_count": None if error else _result_count(result),
                     "client": _client_name(ctx),
                     "session": _session(ctx),
+                    "caller": caller_id(ctx),
                 }
             )
         except Exception as e:
@@ -284,6 +287,7 @@ def summarize(events: Iterable[dict]) -> dict:
         "period": (events[0]["ts"], events[-1]["ts"]) if events else None,
         "tool_calls": len(calls),
         "sessions": len(sessions),
+        "callers": len({e["caller"] for e in calls if e.get("caller")}),
         "clients": Counter(e.get("client") or "?" for e in calls).most_common(10),
         "per_tool": dict(sorted(per_tool.items(), key=lambda kv: -kv[1]["calls"])),
         "top_searches": Counter(e["args"].get("query", "") for e in searches).most_common(15),

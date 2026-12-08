@@ -263,7 +263,7 @@ def stats(
         return
     typer.echo(
         f"{s['period'][0][:16]} → {s['period'][1][:16]}   "
-        f"{s['tool_calls']} tool calls, {s['sessions']} sessions"
+        f"{s['tool_calls']} tool calls, {s['sessions']} sessions, {s['callers']} callers"
     )
     typer.echo("\nTool                calls  errors   p50 ms   p95 ms")
     for tool, t in s["per_tool"].items():

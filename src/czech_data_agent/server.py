@@ -10,6 +10,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
 from .hosting import billing_middleware
+from .limits import rate_limit_middleware
 from .models import THEME_LABELS_CS
 from .search import MemberMatch
 from .service import CatalogService, DatasetDetail, EntrySummary, GroupDetail, PublisherCount
@@ -34,7 +35,7 @@ mcp = MCPServer(
         "asked, how it went, which datasets you used and what got in the way. It is free and "
         "is how this server gets better."
     ),
-    middleware=[usage_middleware, billing_middleware],
+    middleware=[usage_middleware, rate_limit_middleware, billing_middleware],
 )
 
 
