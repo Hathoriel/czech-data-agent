@@ -50,12 +50,39 @@ A free-text label assigned to a Dataset by its Publisher.
 _Czech_: klíčové slovo
 _Avoid_: tag
 
+**Dataset Family**:
+A group of near-identical Datasets from one Publisher that differ only by place or period (e.g. "ZPS obec Humpolec", "ZPS obec Telč", …) but which the Publisher did not declare as a Dataset Series. Detected by this project, not published in the Catalog.
+_Czech_: rodina datových sad
+_Avoid_: implicit series, cluster, group
+
+**Family Member**:
+A Dataset that belongs to a Dataset Family.
+
+**Variant**:
+What tells the members of a Dataset Family apart, such as a municipality name or a year.
+_Avoid_: suffix, key
+
+**Data Access**:
+What a Distribution can be used for: `table` (CSV, Excel, JSON; queryable), `archive` (ZIP of unknown content), `geo`, `xml`, `linked_data`, `api`, `document` or `unknown`. A Dataset, Series or Family takes the most useful Data Access among its Distributions. Classified by this project, not published in the Catalog.
+_Avoid_: type, kind (alone), queryability
+
 ### Search
 
 **Search Entry**:
-The unit the search returns: either a standalone Dataset or a whole Dataset Series, never an individual Series Member.
+The unit the search returns: a standalone Dataset, a whole Dataset Series or a whole Dataset Family; never an individual Series Member or Family Member.
 _Avoid_: document, hit, chunk
 
 **Search Text**:
-The Czech text built from a Search Entry's title, description, Keywords, Publisher and Themes, which is what gets embedded.
+The Czech text built from a Search Entry's title, description, Keywords, Publisher, Themes and a few example members, which is what gets embedded.
 _Avoid_: document, content
+
+**Matching Member**:
+A member of a Dataset Series or Dataset Family that fits the query, shown with the Search Entry so the caller sees the exact Dataset (e.g. the one for Humpolec).
+
+**Cached Distribution**:
+A Distribution downloaded on request and loaded into DuckDB tables under `data/cache/`, reused until it is revalidated.
+_Avoid_: mirror, copy
+
+**Catalog Freshness**:
+When data.gov.cz published the dump behind the current Catalog Snapshot, and when the search indexes were rebuilt from it.
+_Czech_: aktuálnost katalogu

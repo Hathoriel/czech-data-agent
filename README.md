@@ -2,14 +2,14 @@
 
 An AI agent and MCP server for **Czech public open data**. Ask a question in plain Czech, get the matching datasets from the national catalog ([data.gov.cz](https://data.gov.cz), ~30 000 datasets), and, in upcoming steps, the computed answer with a cited source.
 
-> Status: **step 1 of 5**, semantic search over the catalog, exposed as an MCP server.
+> Status: **step 2 of 5**: semantic search over the catalog, plus downloading a dataset and querying it with DuckDB, both exposed as an MCP server.
 
 ## Why
 
 The Czech National Data Catalog lists tens of thousands of datasets, but finding the right one means guessing the exact words its publisher used. General chatbots answer from news articles, not from the data. This project:
 
 1. **Finds** datasets by meaning: "srazili chodce" finds *Nehody s účastí chodců*.
-2. *(next)* **Downloads and computes**: DuckDB over the actual CSV, not numbers quoted from articles.
+2. **Downloads and computes**: DuckDB over the actual CSV, not numbers quoted from articles.
 3. *(next)* **Answers with a citation** and says when the data ends (e.g. "data stop in 2021").
 
 Plugged into Claude, ChatGPT or Cursor through [MCP](https://modelcontextprotocol.io), it gives any AI assistant first-hand access to Czech public data.
@@ -17,18 +17,67 @@ Plugged into Claude, ChatGPT or Cursor through [MCP](https://modelcontextprotoco
 ## How it works
 
 ```
-data.gov.cz daily dump (TriG, ~200 MB)
+data.gov.cz daily dump (TriG, ~200 MB)          ← `refresh` re-runs everything only when it changed
         │  pyoxigraph: load + SPARQL extraction (~6 s)
         ▼
 Catalog Snapshot (30 788 datasets, 303 series)
-        │  one Search Entry per standalone dataset or whole series (19 502)
+        │  collapse series + detect Dataset Families ("ZPS obec …" ×2 676)
         ▼
-Qwen3-Embedding-0.6B (Hugging Face, runs locally)
+6 235 Search Entries (5 800 datasets, 303 series, 132 families)
+        │
+        ├─ dense:   Qwen3-Embedding-0.6B → ChromaDB (cosine)   meaning: "srazili chodce" ≈ "nehody chodců"
+        ├─ lexical: BM25 over entries, Czech folding + stemming  exact words, names, codes
+        └─ members: BM25 over all 30 788 titles → parent entry  "Humpolec" inside a 2 676-member family
         ▼
-ChromaDB (cosine) + metadata filters (publisher, theme, format)
+weighted Reciprocal Rank Fusion (1 : 1 : 0.5)
         ▼
-MCP server: search_datasets · get_dataset · list_publishers
+MCP server: search_datasets · search_members · get_dataset · list_publishers · catalog_info
+        │
+        ▼  on demand, for one distribution
+download (cached, ETag) → unzip safely → fix Czech CSV quirks → DuckDB tables
+        ▼
+preview_data · query_data (read-only SQL, no file or network access, 30 s limit)
 ```
+
+### Which datasets can be queried
+
+Every distribution is classified by **Data Access** (`access.py`) from its format, media type and URL,
+and each search result carries it, so the assistant knows what it can do with a dataset:
+
+| access | datasets | search entries | what it is |
+|---|---:|---:|---|
+| `table` | 6 129 | 4 454 | CSV, Excel, JSON: `query_data` works |
+| `archive` | 351 | 44 | ZIP of unknown content: `preview_data` shows whether a table is inside |
+| `geo` | 10 522 | 263 | map data: SHP, GeoJSON, GML, the "ZPS obec …" digital technical maps (JVF) |
+| `xml` | 11 828 | 250 | XML, e.g. ÚPV patents (ST.96), ČSÚ XML exports |
+| `linked_data` | 779 | 509 | RDF, JSON-LD |
+| `api` | 604 | 508 | an API or map service, no file to download |
+| `document` | 234 | 171 | HTML pages, PDFs |
+| `unknown` | 38 | 36 | no format given |
+
+On a random sample of 150 `table` datasets, 138 (92 %) loaded and answered SQL. The rest failed
+at the source: dead links (404/403), folder listings instead of files (ČHMÚ), an expired TLS
+certificate, or files over 500 MB.
+
+Search quality is measured, not guessed: `uv run czech-data-agent evaluate` runs 55 labelled
+queries (`eval/search_queries.json`) through every mode.
+
+| mode | hit@1 | hit@5 | MRR@10 |
+|---|---|---|---|
+| dense only | 0.80 | 0.91 | 0.84 |
+| lexical only | 0.75 | 0.89 | 0.81 |
+| hybrid (dense + lexical) | 0.82 | 0.91 | 0.86 |
+| **hybrid + members** (default) | **0.87** | **0.91** | **0.89** |
+
+`uv run czech-data-agent explain "<query>"` shows each index's ranking and how they were fused.
+
+### Keeping the catalog fresh
+
+data.gov.cz republishes the dump daily. `uv run czech-data-agent refresh` checks its
+`Last-Modified` header and rebuilds only when it changed; embeddings are cached by text hash, so a
+daily rebuild embeds only new or edited entries (seconds to a few minutes). Run it from cron, e.g.
+`15 6 * * * cd /path/to/czech-data-agent && uv run czech-data-agent refresh`. The `catalog_info`
+tool reports when the catalog was published and indexed.
 
 Design decisions are recorded in [`docs/adr/`](docs/adr/) and the domain vocabulary in [`GLOSSARY.md`](GLOSSARY.md).
 
@@ -39,7 +88,7 @@ Requires [uv](https://docs.astral.sh/uv/).
 ```bash
 uv sync
 uv run czech-data-agent ingest     # download the catalog and build the snapshot
-uv run czech-data-agent index      # embed ~19 500 entries (first run downloads the model)
+uv run czech-data-agent index      # embed ~6 200 entries (first run downloads the model)
 uv run czech-data-agent search "nehody chodců v Brně"
 ```
 
@@ -68,14 +117,18 @@ Claude Desktop (`claude_desktop_config.json`):
 
 | Tool | What it does |
 |---|---|
-| `search_datasets(query, limit?, publisher?, theme?, format?)` | Semantic search; returns datasets and whole series with formats, period and a data.gov.cz link |
+| `search_datasets(query, limit?, publisher?, theme?, format?, queryable_only?)` | Hybrid search; returns datasets and whole series with formats, Data Access, period and a data.gov.cz link |
+| `search_members(id, query, limit?)` | Find the one member you need inside a series or family, e.g. Humpolec in "ZPS obec …" |
+| `catalog_info()` | When the catalog was published and indexed, and how many entries it has |
 | `get_dataset(iri)` | Full detail including every distribution's download URL; for a series, its latest members |
 | `list_publishers(query?)` | Publishing authorities and how many datasets each publishes |
+| `preview_data(distribution, refresh?)` | Downloads a distribution (cached, ZIPs unpacked) and shows each table's rows, columns with types and sample rows |
+| `query_data(distribution, sql, max_rows?)` | Runs read-only DuckDB SQL over those tables; only URLs listed in the catalog are fetched |
 
 ## Roadmap
 
 1. ✅ Catalog ingest, embeddings, vector search, MCP server
-2. Data access: download distributions, clean, query with DuckDB; precomputed dataset profiles
+2. ✅ Data access: download distributions, clean, query with DuckDB *(next: precomputed dataset profiles, adapters for APIs and folder listings)*
 3. LangGraph agent (`answer_question`) + evaluation set and metrics
 4. Place resolution (municipality codes) + area reports
 5. Change alerts

@@ -2,17 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import os
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 
+from .access import ACCESS_LABELS_CS, ACCESS_RANK, Access
 from .catalog import load_snapshot
-from .embeddings import Embedder, SentenceTransformerEmbedder
-from .models import Dataset, Distribution
-from .search import SearchIndex
+from .embeddings import CachedEmbedder, Embedder, SentenceTransformerEmbedder
+from .entries import load_entries
+from .models import Dataset, Distribution, SearchEntry
+from .search import DenseIndex, Filters, HybridSearcher, MemberMatch, Mode
+from .tables import DataError, Preview, QueryResult, TableStore
 
 # The MCP client may start the server from any working directory, so the default is
 # anchored to the repository, not the cwd.
@@ -34,32 +39,90 @@ class Paths:
         return self.root / "catalog.jsonl.gz"
 
     @property
+    def entries(self) -> Path:
+        return self.root / "entries.jsonl.gz"
+
+    @property
     def index(self) -> Path:
         return self.root / "chroma"
 
+    @property
+    def embedding_cache(self) -> Path:
+        return self.root / "embedding-cache.sqlite"
 
-class DatasetSummary(BaseModel):
+    @property
+    def cache(self) -> Path:
+        """Downloaded Distributions and their DuckDB tables."""
+        return self.root / "cache"
+
+    @property
+    def info(self) -> Path:
+        """When the snapshot was published and indexed, and how big it is."""
+        return self.root / "snapshot-info.json"
+
+
+def default_embedder(paths: Paths, model: str | None = None) -> Embedder:
+    inner = SentenceTransformerEmbedder(model) if model else SentenceTransformerEmbedder()
+    return CachedEmbedder(inner, paths.embedding_cache)
+
+
+_FORMAT_PREFERENCE = ["CSV", "TSV", "XLSX", "XLS", "ODS", "JSON", "TXT"]
+
+
+def query_preference(dist: Distribution) -> tuple[int, int]:
+    """Order a Dataset's Distributions so the easiest one to query comes first."""
+    fmt = (dist.format or "").upper()
+    pref = _FORMAT_PREFERENCE.index(fmt) if fmt in _FORMAT_PREFERENCE else len(_FORMAT_PREFERENCE)
+    return ACCESS_RANK.index(dist.access), pref
+
+
+def _shorten(text: str, chars: int) -> str:
+    return text if len(text) <= chars else text[:chars].rsplit(" ", 1)[0] + "…"
+
+
+def _temporal(start: str | None, end: str | None) -> str | None:
+    return f"{start or '?'} – {end or '?'}" if (start or end) else None
+
+
+class EntrySummary(BaseModel):
     """What a search returns per Search Entry: enough to choose, not everything."""
 
-    iri: str
+    id: str
+    kind: Literal["dataset", "series", "family"]
     title: str
     description: str
     publisher: str | None
     themes: list[str]
     formats: list[str]
+    access: Access
+    access_note: str
     periodicity: str | None
     temporal: str | None
-    is_series: bool
-    series_member_count: int
+    member_count: int
+    matching_members: list[MemberMatch] = []
     catalog_url: str
     score: float | None = None
 
 
-class DatasetDetail(DatasetSummary):
+class DatasetDetail(BaseModel):
+    iri: str
+    title: str
+    description: str
+    publisher: str | None
+    themes: list[str]
     keywords: list[str]
+    periodicity: str | None
+    temporal: str | None
     distributions: list[Distribution]
-    series_iri: str | None
-    recent_series_members: list[str] = []
+    part_of: str | None = None
+    catalog_url: str
+
+
+class GroupDetail(EntrySummary):
+    """A series or family: its own metadata plus its members."""
+
+    keywords: list[str]
+    members: list[MemberMatch]
 
 
 class PublisherCount(BaseModel):
@@ -67,43 +130,38 @@ class PublisherCount(BaseModel):
     dataset_count: int
 
 
-def _temporal(d: Dataset) -> str | None:
-    if not (d.temporal_start or d.temporal_end):
-        return None
-    return f"{d.temporal_start or '?'} – {d.temporal_end or '?'}"
-
-
-def summarize(
-    d: Dataset, score: float | None = None, description_chars: int = 300
-) -> DatasetSummary:
-    desc = d.description
-    if len(desc) > description_chars:
-        desc = desc[:description_chars].rsplit(" ", 1)[0] + "…"
-    return DatasetSummary(
-        iri=d.iri,
-        title=d.title,
-        description=desc,
-        publisher=d.publisher.name if d.publisher else None,
-        themes=d.theme_labels,
-        formats=d.formats,
-        periodicity=d.periodicity,
-        temporal=_temporal(d),
-        is_series=d.is_series,
-        series_member_count=d.member_count,
-        catalog_url=d.catalog_url,
-        score=score,
+def summarize(e: SearchEntry, description_chars: int = 300) -> EntrySummary:
+    return EntrySummary(
+        id=e.id,
+        kind=e.kind,
+        title=e.title,
+        description=_shorten(e.description, description_chars),
+        publisher=e.publisher.name if e.publisher else None,
+        themes=e.theme_labels,
+        formats=e.formats,
+        access=e.access,
+        access_note=ACCESS_LABELS_CS[e.access],
+        periodicity=e.periodicity,
+        temporal=_temporal(e.temporal_start, e.temporal_end),
+        member_count=len(e.members),
+        catalog_url=e.catalog_url,
     )
 
 
 class CatalogService:
-    def __init__(self, paths: Paths = Paths(), embedder: Embedder | None = None) -> None:
+    def __init__(
+        self,
+        paths: Paths = Paths(),
+        embedder: Embedder | None = None,
+        tables: TableStore | None = None,
+    ) -> None:
         self.paths = paths
+        self.tables = tables or TableStore(paths.cache)
+        self._urls: dict[str, str] | None = None  # Distribution IRI or URL → URL to fetch
         self.datasets: dict[str, Dataset] = load_snapshot(paths.snapshot)
-        self.index = SearchIndex(paths.index, embedder or SentenceTransformerEmbedder())
-        self._members: dict[str, list[Dataset]] = {}
-        for d in self.datasets.values():
-            if d.series_iri:
-                self._members.setdefault(d.series_iri, []).append(d)
+        self.entries: dict[str, SearchEntry] = load_entries(paths.entries)
+        self.dense = DenseIndex(paths.index, embedder or default_embedder(paths))
+        self.searcher = HybridSearcher(self.entries, self.datasets, self.dense)
 
     def search(
         self,
@@ -112,32 +170,92 @@ class CatalogService:
         publisher: str | None = None,
         theme: str | None = None,
         format: str | None = None,
-    ) -> list[DatasetSummary]:
-        hits = self.index.search(query, limit, publisher=publisher, theme=theme, format=format)
-        return [summarize(self.datasets[h.iri], h.score) for h in hits if h.iri in self.datasets]
+        mode: Mode = "hybrid+members",
+        queryable_only: bool = False,
+    ) -> list[EntrySummary]:
+        filters = Filters(
+            publisher=publisher, theme=theme, format=format, queryable_only=queryable_only
+        )
+        results = []
+        for hit in self.searcher.search(query, limit, filters, mode):
+            summary = summarize(self.entries[hit.entry_id])
+            summary.score = hit.score
+            summary.matching_members = hit.matching_members
+            results.append(summary)
+        return results
 
-    def get(self, iri: str) -> DatasetDetail | None:
-        d = self.datasets.get(iri)
+    def get(self, id: str, max_members: int = 50) -> GroupDetail | DatasetDetail | None:
+        entry = self.entries.get(id)
+        if entry is not None and entry.members:
+            newest = sorted(
+                (self.datasets[m] for m in entry.members),
+                key=lambda d: (d.temporal_end or "", d.title),
+                reverse=True,
+            )[:max_members]
+            return GroupDetail(
+                **summarize(entry, description_chars=4000).model_dump(),
+                keywords=entry.keywords,
+                members=[MemberMatch(iri=d.iri, title=d.title) for d in newest],
+            )
+        d = self.datasets.get(id)
         if d is None:
             return None
-        members = sorted(
-            self._members.get(iri, []), key=lambda m: m.temporal_end or m.title, reverse=True
-        )
+        parent = self.searcher.entry_of.get(d.iri)
         return DatasetDetail(
-            **summarize(d, description_chars=4000).model_dump(),
+            iri=d.iri,
+            title=d.title,
+            description=d.description,
+            publisher=d.publisher.name if d.publisher else None,
+            themes=d.theme_labels,
             keywords=d.keywords,
-            distributions=d.distributions,
-            series_iri=d.series_iri,
-            recent_series_members=[m.iri for m in members[:10]],
+            periodicity=d.periodicity,
+            temporal=_temporal(d.temporal_start, d.temporal_end),
+            distributions=sorted(d.distributions, key=query_preference),
+            part_of=parent if parent != d.iri else None,
+            catalog_url=d.catalog_url,
         )
 
+    def info(self) -> dict:
+        return json.loads(self.paths.info.read_text()) if self.paths.info.exists() else {}
+
+    def search_members(self, id: str, query: str, limit: int = 10) -> list[MemberMatch] | None:
+        if id not in self.entries:
+            return None
+        return self.searcher.matching_members(id, query, limit)
+
     def publishers(self, query: str | None = None) -> list[PublisherCount]:
-        counts = Counter(
-            d.publisher.name for d in self.datasets.values() if d.publisher and not d.series_iri
-        )
+        counts = Counter(d.publisher.name for d in self.datasets.values() if d.publisher)
         needle = (query or "").casefold()
         return [
             PublisherCount(name=name, dataset_count=n)
             for name, n in counts.most_common()
             if needle in name.casefold()
         ]
+
+    def _catalog_url(self, ref: str) -> str:
+        """A Distribution IRI or URL → the URL to fetch, if the Catalog lists it.
+
+        Only URLs the Catalog publishes are fetched, so the tools cannot be pointed at
+        arbitrary hosts (internal services, local files)."""
+        if self._urls is None:
+            self._urls = {}
+            for d in self.datasets.values():
+                for dist in d.distributions:
+                    if dist.url:
+                        self._urls[dist.iri] = dist.url
+                        for u in (dist.download_url, dist.access_url):
+                            if u:
+                                self._urls.setdefault(u, dist.url)
+        url = self._urls.get(ref)
+        if url is None:
+            raise DataError(
+                "not a distribution of any dataset in the catalog; pass a distribution iri or "
+                "download_url exactly as get_dataset returned it"
+            )
+        return url
+
+    def preview(self, ref: str, refresh: bool = False) -> Preview:
+        return self.tables.preview(self._catalog_url(ref), refresh=refresh)
+
+    def query(self, ref: str, sql: str, max_rows: int = 200) -> QueryResult:
+        return self.tables.query(self._catalog_url(ref), sql, max_rows)

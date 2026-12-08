@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import html
 import logging
 from collections import Counter, defaultdict
 from collections.abc import Iterable
@@ -32,8 +33,15 @@ PREFIX foaf: <http://xmlns.com/foaf/0.1/>
 """
 
 
-def download_dump(dest: Path, url: str = DUMP_URL) -> Path:
-    """Stream the Catalog dump to `dest` (written atomically)."""
+def published_at(url: str = DUMP_URL) -> str | None:
+    """When the Catalog last published its dump (HTTP Last-Modified), without downloading it."""
+    r = httpx.head(url, follow_redirects=True, timeout=30)
+    r.raise_for_status()
+    return r.headers.get("last-modified")
+
+
+def download_dump(dest: Path, url: str = DUMP_URL) -> str | None:
+    """Stream the Catalog dump to `dest` (written atomically); returns its Last-Modified."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
     with httpx.stream("GET", url, follow_redirects=True, timeout=120) as r:
@@ -41,8 +49,9 @@ def download_dump(dest: Path, url: str = DUMP_URL) -> Path:
         with tmp.open("wb") as f:
             for chunk in r.iter_bytes(1 << 20):
                 f.write(chunk)
+        last_modified = r.headers.get("last-modified")
     tmp.replace(dest)
-    return dest
+    return last_modified
 
 
 def load_store(dump: Path) -> ox.Store:
@@ -64,8 +73,8 @@ def _pick_text(literals: list[ox.Literal]) -> str | None:
     for want in ("cs", None):
         for lit in literals:
             if lit.language == want:
-                return lit.value.strip()
-    return literals[0].value.strip()
+                return html.unescape(lit.value).strip()
+    return html.unescape(literals[0].value).strip()
 
 
 def _by_subject(store: ox.Store, where: str) -> dict[str, list]:

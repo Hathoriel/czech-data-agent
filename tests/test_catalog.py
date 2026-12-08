@@ -1,11 +1,11 @@
 from czech_data_agent.catalog import load_snapshot, save_snapshot
 
-DS = "https://example.test/ds/"
+from .conftest import DS
 
 
 def test_extracts_every_dataset_including_series_and_members(datasets):
-    assert set(datasets) == {
-        DS + n for n in ("accidents", "stk", "stk-2026-01", "stk-2026-02", "budget")
+    assert {"accidents", "stk", "stk-2026-01", "stk-2026-02", "budget", "zps-0"} <= {
+        iri.removeprefix(DS) for iri in datasets
     }
 
 
@@ -14,6 +14,10 @@ def test_prefers_czech_text_and_resolves_publisher_name(datasets):
     assert d.title == "Nehody s účastí chodců"
     assert d.keywords == ["chodci", "nehody"]  # English keywords dropped
     assert d.publisher.name == "Statutární město Brno"
+
+
+def test_unescapes_html_entities(datasets):
+    assert datasets[DS + "entity"].title == "Rozpočet 2020 – příjmy"
 
 
 def test_keeps_only_eu_theme_codes(datasets):

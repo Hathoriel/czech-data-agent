@@ -58,3 +58,64 @@ ds:budget {
     dct:format filetype:XLSX ;
     dcat:accessURL <https://example.test/budget> .
 }
+
+ds:zps-0 {
+  ds:zps-0 a dcat:Dataset ;
+    dct:title "ZPS obec Humpolec"@cs ;
+    dct:description "Veřejná stavová data ZPS - polohopis pro obec: Humpolec - 507999 - platná ke dni 30.09.2026"@cs ;
+    dct:publisher org:vysocina ;
+    dcat:theme theme:REGI .
+  org:vysocina foaf:name "Kraj Vysočina"@cs .
+}
+
+ds:zps-1 {
+  ds:zps-1 a dcat:Dataset ;
+    dct:title "ZPS obec Rožná"@cs ;
+    dct:description "Veřejná stavová data ZPS - polohopis pro obec: Rožná - 517999 - platná ke dni 30.09.2026"@cs ;
+    dct:publisher org:vysocina ;
+    dcat:theme theme:REGI .
+  org:vysocina foaf:name "Kraj Vysočina"@cs .
+}
+
+ds:zps-2 {
+  ds:zps-2 a dcat:Dataset ;
+    dct:title "ZPS obec Telč"@cs ;
+    dct:description "Veřejná stavová data ZPS - polohopis pro obec: Telč - 527999 - platná ke dni 30.09.2026"@cs ;
+    dct:publisher org:vysocina ;
+    dcat:theme theme:REGI .
+  org:vysocina foaf:name "Kraj Vysočina"@cs .
+}
+
+ds:zps-3 {
+  ds:zps-3 a dcat:Dataset ;
+    dct:title "ZPS obec Nové Město na Moravě"@cs ;
+    dct:description "Veřejná stavová data ZPS - polohopis pro obec: Nové Město na Moravě - 537999 - platná ke dni 30.09.2026"@cs ;
+    dct:publisher org:vysocina ;
+    dcat:theme theme:REGI .
+  org:vysocina foaf:name "Kraj Vysočina"@cs .
+}
+
+ds:zps-4 {
+  ds:zps-4 a dcat:Dataset ;
+    dct:title "ZPS obec Žďár nad Sázavou"@cs ;
+    dct:description "Veřejná stavová data ZPS - polohopis pro obec: Žďár nad Sázavou - 547999 - platná ke dni 30.09.2026"@cs ;
+    dct:publisher org:vysocina ;
+    dcat:theme theme:REGI .
+  org:vysocina foaf:name "Kraj Vysočina"@cs .
+}
+
+ds:zps-5 {
+  ds:zps-5 a dcat:Dataset ;
+    dct:title "ZPS obec Třešť"@cs ;
+    dct:description "Veřejná stavová data ZPS - polohopis pro obec: Třešť - 557999 - platná ke dni 30.09.2026"@cs ;
+    dct:publisher org:vysocina ;
+    dcat:theme theme:REGI .
+  org:vysocina foaf:name "Kraj Vysočina"@cs .
+}
+
+ds:entity {
+  ds:entity a dcat:Dataset ;
+    dct:title "Rozpočet 2020 &#8211; příjmy"@cs ;
+    dct:description "Příjmy rozpočtu města."@cs ;
+    dct:publisher org:brno .
+}

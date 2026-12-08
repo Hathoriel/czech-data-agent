@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import sqlite3
 from functools import cached_property
+from pathlib import Path
 from typing import Protocol
+
+import numpy as np
 
 DEFAULT_MODEL = "Qwen/Qwen3-Embedding-0.6B"
 
@@ -27,7 +32,9 @@ class SentenceTransformerEmbedder:
     def _model(self):
         from sentence_transformers import SentenceTransformer
 
-        return SentenceTransformer(self.name)
+        model = SentenceTransformer(self.name)
+        model.max_seq_length = 512  # Search Texts are short; this caps the rare outlier.
+        return model
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         vectors = self._model.encode(
@@ -36,8 +43,67 @@ class SentenceTransformerEmbedder:
         return vectors.tolist()
 
     def embed_query(self, text: str) -> list[float]:
-        # Qwen3-Embedding is instruction-tuned: queries get the model's "query" prompt,
-        # documents are embedded as-is.
+        # Instruction-tuned models (Qwen3, E5) give queries a "query" prompt; documents go as-is.
         prompt_name = "query" if "query" in (self._model.prompts or {}) else None
         vector = self._model.encode(text, prompt_name=prompt_name, normalize_embeddings=True)
         return vector.tolist()
+
+
+class CachedEmbedder:
+    """Wraps an embedder with a persistent cache keyed by (model, text).
+
+    Re-indexing after a change to a few Search Texts then only embeds those texts, and
+    evaluation runs can compare index variants without paying for embeddings again.
+    """
+
+    def __init__(self, inner: Embedder, path: Path) -> None:
+        self.inner = inner
+        self.name = inner.name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._db = sqlite3.connect(path)
+        self._db.execute(
+            "CREATE TABLE IF NOT EXISTS vectors (model TEXT, kind TEXT, hash TEXT, vector BLOB,"
+            " PRIMARY KEY (model, kind, hash))"
+        )
+
+    @staticmethod
+    def _hash(text: str) -> str:
+        return hashlib.sha256(text.encode()).hexdigest()
+
+    def _lookup(self, kind: str, hashes: list[str]) -> dict[str, list[float]]:
+        found: dict[str, list[float]] = {}
+        for start in range(0, len(hashes), 500):
+            chunk = hashes[start : start + 500]
+            rows = self._db.execute(
+                f"SELECT hash, vector FROM vectors WHERE model=? AND kind=? AND hash IN"
+                f" ({','.join('?' * len(chunk))})",
+                [self.name, kind, *chunk],
+            )
+            found.update((h, np.frombuffer(v, dtype=np.float32).tolist()) for h, v in rows)
+        return found
+
+    def _store(self, kind: str, items: list[tuple[str, list[float]]]) -> None:
+        self._db.executemany(
+            "INSERT OR REPLACE INTO vectors VALUES (?, ?, ?, ?)",
+            [(self.name, kind, h, np.asarray(v, dtype=np.float32).tobytes()) for h, v in items],
+        )
+        self._db.commit()
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        hashes = [self._hash(t) for t in texts]
+        found = self._lookup("doc", hashes)
+        missing = [(h, t) for h, t in zip(hashes, texts, strict=True) if h not in found]
+        if missing:
+            vectors = self.inner.embed_documents([t for _, t in missing])
+            new = [(h, v) for (h, _), v in zip(missing, vectors, strict=True)]
+            self._store("doc", new)
+            found.update(new)
+        return [found[h] for h in hashes]
+
+    def embed_query(self, text: str) -> list[float]:
+        h = self._hash(text)
+        if (hit := self._lookup("query", [h]).get(h)) is not None:
+            return hit
+        vector = self.inner.embed_query(text)
+        self._store("query", [(h, vector)])
+        return vector

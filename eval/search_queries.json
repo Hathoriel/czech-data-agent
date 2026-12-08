@@ -1,0 +1,242 @@
+[
+ {
+  "query": "srazili chodce v Brně",
+  "title": "nehod.*chodc|chodc.*nehod",
+  "publisher": "Brno"
+ },
+ {
+  "query": "nezaměstnanost na Vysočině",
+  "title": "nezaměstnan|uchazeč.*zaměstnání"
+ },
+ {
+  "query": "rozpočet obce",
+  "title": "rozpoč.*(obc|úsc|územních)|(obc|úsc).*rozpoč"
+ },
+ {
+  "query": "jak se vyvíjí kvalita ovzduší",
+  "title": "ovzduší"
+ },
+ {
+  "query": "kolik je mateřských škol",
+  "title": "mateřsk"
+ },
+ {
+  "query": "počet obyvatel v obcích",
+  "title": "obyvatel"
+ },
+ {
+  "query": "výsledky voleb do Poslanecké sněmovny",
+  "title": "volb.*poslaneck"
+ },
+ {
+  "query": "průměrná mzda",
+  "title": "mzd"
+ },
+ {
+  "query": "ceny pozemků v Ostravě",
+  "title": "cenov[áé] map",
+  "publisher": "Ostrava"
+ },
+ {
+  "query": "zastávky MHD v Plzni",
+  "title": "zastáv",
+  "publisher": "Plzeň"
+ },
+ {
+  "query": "jízdní řády veřejné dopravy",
+  "title": "jízdní řád"
+ },
+ {
+  "query": "úmrtí na covid podle očkování",
+  "title": "covid.*očkov|očkov.*covid"
+ },
+ {
+  "query": "kdo dostal dotace z EU",
+  "title": "dotac"
+ },
+ {
+  "query": "registrovaná kriminalita",
+  "title": "kriminal|trestn"
+ },
+ {
+  "query": "cyklotrasy v krajích",
+  "title": "cyklo"
+ },
+ {
+  "query": "parkovací zóny v Brně",
+  "title": "parkov",
+  "publisher": "Brno"
+ },
+ {
+  "query": "počet lůžek v nemocnicích",
+  "title": "lůž|nemocnic"
+ },
+ {
+  "query": "hluková mapa Prahy",
+  "title": "hluk"
+ },
+ {
+  "query": "památné stromy",
+  "title": "památn.*strom"
+ },
+ {
+  "query": "míra inflace",
+  "title": "inflac|spotřebitelských cen"
+ },
+ {
+  "query": "kolik se narodilo dětí",
+  "title": "narozen"
+ },
+ {
+  "query": "produkce komunálního odpadu",
+  "title": "odpad"
+ },
+ {
+  "query": "záplavová území",
+  "title": "záplav"
+ },
+ {
+  "query": "historická data o teplotě vzduchu",
+  "title": "teplot|meteorolog"
+ },
+ {
+  "query": "lidé v exekuci podle obcí",
+  "title": "exekuc"
+ },
+ {
+  "query": "návštěvnost hotelů",
+  "title": "ubytovac|návštěvnost"
+ },
+ {
+  "query": "knihovny v Karlovarském kraji",
+  "title": "knihovn",
+  "publisher": "Karlovarský"
+ },
+ {
+  "query": "technické kontroly vozidel STK",
+  "title": "STK|prohlídk"
+ },
+ {
+  "query": "přihlášky ochranných známek",
+  "title": "ochrann.*znám"
+ },
+ {
+  "query": "geodetická mapa obce Humpolec",
+  "title": "ZPS obec Humpolec$",
+  "member_level": true
+ },
+ {
+  "query": "seznam léčivých přípravků",
+  "title": "léčiv"
+ },
+ {
+  "query": "faktury magistrátu Prahy",
+  "title": "faktur",
+  "publisher": "PRAHA|Praha"
+ },
+ {
+  "query": "sčítání 2021 vzdělání obyvatel",
+  "title": "Sčítání 2021.*vzdělá"
+ },
+ {
+  "query": "úřední deska krajského soudu v Ústí nad Labem",
+  "title": "úřední desky.*Krajský soud v Ústí",
+  "member_level": true
+ },
+ {
+  "query": "emise skleníkových plynů",
+  "title": "skleníkov"
+ },
+ {
+  "query": "počet škol v Ústeckém kraji",
+  "title": "škol",
+  "publisher": "Ústeck"
+ },
+ {
+  "query": "dopravní přestupky v Praze",
+  "title": "přestup",
+  "publisher": "PRAHA|Praha"
+ },
+ {
+  "query": "dotace Královéhradeckého kraje",
+  "title": "dotac",
+  "publisher": "Královéhrad"
+ },
+ {
+  "query": "stromy a zeleň v Brně",
+  "title": "zeleň|strom",
+  "publisher": "Brno"
+ },
+ {
+  "query": "kolik se postavilo nových bytů",
+  "title": "dokončen.*byt|zahájen.*byt|bytov.*výstavb"
+ },
+ {
+  "query": "veřejné osvětlení",
+  "title": "osvětlen"
+ },
+ {
+  "query": "lékárny",
+  "title": "lékár"
+ },
+ {
+  "query": "zemědělské pozemky LPIS okres Vsetín",
+  "title": "LPIS - okres Vsetín",
+  "member_level": true
+ },
+ {
+  "query": "výsledky krajských voleb 2016 Uherské Hradiště",
+  "title": "Volby do zastupitelstev krajů 2016.*Uherské Hradiště",
+  "member_level": true
+ },
+ {
+  "query": "přijaté faktury MHMP 2016",
+  "title": "Přijaté faktury MHMP 2016",
+  "member_level": true
+ },
+ {
+  "query": "autobusové zastávky v Libereckém kraji",
+  "title": "zastáv",
+  "publisher": "Libereck"
+ },
+ {
+  "query": "kde nabít elektromobil",
+  "title": "dobíjec|nabíjec"
+ },
+ {
+  "query": "kontejnery na odpad v Plzni",
+  "title": "odpad|kontejner",
+  "publisher": "Plzeň"
+ },
+ {
+  "query": "vytížení tramvají a autobusů v Brně",
+  "title": "intenzit.*MHD",
+  "publisher": "Brno"
+ },
+ {
+  "query": "úřední deska Ostrava Vítkovice",
+  "title": "Úřední deska Ostrava - Vítkovice",
+  "member_level": true
+ },
+ {
+  "query": "knihovny v Královéhradeckém kraji",
+  "title": "knihovn",
+  "publisher": "Královéhrad"
+ },
+ {
+  "query": "dětská hřiště",
+  "title": "hřišt"
+ },
+ {
+  "query": "veřejné záchody",
+  "title": "toalet|^wc$"
+ },
+ {
+  "query": "evidence psů",
+  "title": "psů"
+ },
+ {
+  "query": "kontejnery na tříděný odpad",
+  "title": "kontejner"
+ }
+]

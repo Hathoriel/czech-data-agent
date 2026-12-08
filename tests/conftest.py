@@ -7,14 +7,17 @@ from pathlib import Path
 import pytest
 
 from czech_data_agent.catalog import extract_datasets, load_store, save_snapshot
+from czech_data_agent.entries import build_entries, save_entries
+from czech_data_agent.lexical import tokenize
 from czech_data_agent.models import Dataset
-from czech_data_agent.service import Paths
+from czech_data_agent.service import CatalogService, Paths
 
 FIXTURE = Path(__file__).parent / "fixtures" / "mini.trig"
+DS = "https://example.test/ds/"
 
 
 class BagOfWordsEmbedder:
-    """Deterministic stand-in for a real model: hashed word counts, L2-normalised.
+    """Deterministic stand-in for a real model: hashed stemmed-word counts, L2-normalised.
 
     Texts sharing words land close together, which is all the search tests need.
     """
@@ -22,17 +25,22 @@ class BagOfWordsEmbedder:
     name = "test-bag-of-words"
     dims = 64
 
+    def __init__(self) -> None:
+        self.calls = 0
+
     def _vec(self, text: str) -> list[float]:
         v = [0.0] * self.dims
-        for word in text.lower().split():
-            v[int(hashlib.md5(word.strip(".,:").encode()).hexdigest(), 16) % self.dims] += 1
+        for word in tokenize(text):
+            v[int(hashlib.md5(word.encode()).hexdigest(), 16) % self.dims] += 1
         norm = math.sqrt(sum(x * x for x in v)) or 1.0
         return [x / norm for x in v]
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls += len(texts)
         return [self._vec(t) for t in texts]
 
     def embed_query(self, text: str) -> list[float]:
+        self.calls += 1
         return self._vec(text)
 
 
@@ -42,12 +50,20 @@ def datasets() -> dict[str, Dataset]:
 
 
 @pytest.fixture
+def embedder() -> BagOfWordsEmbedder:
+    return BagOfWordsEmbedder()
+
+
+@pytest.fixture
 def paths(tmp_path: Path, datasets: dict[str, Dataset]) -> Paths:
     p = Paths(root=tmp_path)
     save_snapshot(datasets.values(), p.snapshot)
+    save_entries(build_entries(datasets), p.entries)
     return p
 
 
 @pytest.fixture
-def embedder() -> BagOfWordsEmbedder:
-    return BagOfWordsEmbedder()
+def service(paths: Paths, embedder: BagOfWordsEmbedder) -> CatalogService:
+    svc = CatalogService(paths, embedder)
+    svc.dense.build(svc.entries.values())
+    return svc

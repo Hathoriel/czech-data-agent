@@ -9,14 +9,23 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from .models import THEME_LABELS_CS
-from .service import CatalogService, DatasetDetail, DatasetSummary, PublisherCount
+from .search import MemberMatch
+from .service import CatalogService, DatasetDetail, EntrySummary, GroupDetail, PublisherCount
+from .tables import DataError, Preview, QueryResult
 
 mcp = MCPServer(
     name="czech-data-agent",
     instructions=(
         "Search the Czech National Data Catalog (data.gov.cz, ~30 000 public open datasets). "
-        "Use search_datasets with a Czech or English description of the data you need, then "
-        "get_dataset for the download links. Always cite the dataset's catalog_url."
+        "Use search_datasets with a description of the data you need. Results are single "
+        "datasets, series (periodic releases) or families (the same dataset per place or "
+        "period); for those, matching_members shows the members that fit the query and "
+        "search_members finds others. Then call get_dataset on a dataset IRI for its download "
+        "links. Each result's access says what the data is: 'table' (CSV, Excel, JSON) and "
+        "'archive' (ZIP) can be loaded with preview_data and queried with query_data (DuckDB "
+        "SQL), so answer with numbers computed from the data rather than from memory. Set "
+        "queryable_only to find only such datasets. Always cite the dataset's catalog_url and "
+        "say how recent the data is (fetched_at, the temporal range)."
     ),
 )
 
@@ -46,24 +55,40 @@ def search_datasets(
             description="Only datasets with a distribution in this format, e.g. CSV, JSON, XLSX."
         ),
     ] = None,
-) -> list[DatasetSummary]:
-    """Find Czech public datasets by meaning, not just exact words.
+    queryable_only: Annotated[
+        bool,
+        Field(description="Only datasets with a table or archive that query_data can load."),
+    ] = False,
+) -> list[EntrySummary]:
+    """Find Czech public datasets by meaning and by exact words (names, places, codes).
 
-    Returns standalone datasets and whole dataset series (a series groups many periodic
-    members, e.g. one per month; see series_member_count).
+    kind is 'dataset', 'series' (periodic releases declared by the publisher) or 'family'
+    (near-identical datasets per place or period, e.g. one per municipality). For series and
+    families, matching_members lists the members that best fit the query.
     """
-    return service().search(query, limit, publisher=publisher, theme=theme, format=format)
+    return service().search(
+        query, limit, publisher=publisher, theme=theme, format=format, queryable_only=queryable_only
+    )
 
 
 @mcp.tool()
 def get_dataset(
-    iri: Annotated[str, Field(description="Dataset IRI from search_datasets.")],
-) -> DatasetDetail | str:
-    """Full detail of one dataset: description, keywords and every distribution with its download URL.
+    id: Annotated[str, Field(description="Dataset IRI, series IRI or family id from a search.")],
+) -> GroupDetail | DatasetDetail | str:
+    """Detail of a dataset (with every distribution's download URL) or of a series/family
+    (with its 50 most recent members; use search_members to find a specific one)."""
+    return service().get(id) or f"Nothing with id {id} in the catalog snapshot."
 
-    For a dataset series, also lists its most recent members.
-    """
-    return service().get(iri) or f"No dataset with IRI {iri} in the catalog snapshot."
+
+@mcp.tool()
+def search_members(
+    id: Annotated[str, Field(description="Series IRI or family id.")],
+    query: Annotated[str, Field(description="E.g. a place, year or period: 'Humpolec', '2016'.")],
+    limit: Annotated[int, Field(ge=1, le=50)] = 10,
+) -> list[MemberMatch] | str:
+    """Find the members of a series or family that match a place, year or other detail."""
+    found = service().search_members(id, query, limit)
+    return found if found is not None else f"Nothing with id {id} in the catalog snapshot."
 
 
 @mcp.tool()
@@ -74,6 +99,60 @@ def list_publishers(
 ) -> list[PublisherCount]:
     """Public authorities that publish datasets, with how many each publishes."""
     return service().publishers(query)
+
+
+DISTRIBUTION = Annotated[
+    str,
+    Field(
+        description="A distribution's iri or download_url, exactly as get_dataset returned it. "
+        "Pick one whose access is 'table' or 'archive'."
+    ),
+]
+
+
+@mcp.tool()
+def preview_data(
+    distribution: DISTRIBUTION,
+    refresh: Annotated[
+        bool, Field(description="Download again even if a recent copy is cached.")
+    ] = False,
+) -> Preview | str:
+    """Download a distribution (cached; ZIPs unpacked), load its tables and show each table's
+    name, row count, columns with types and a few sample rows. Call this before query_data to
+    learn the table and column names. Czech CSV quirks (Windows-1250, semicolons, decimal
+    commas) are handled; read_as says how each file was read."""
+    try:
+        return service().preview(distribution, refresh=refresh)
+    except DataError as e:
+        return f"Could not load the data: {e}"
+
+
+@mcp.tool()
+def query_data(
+    distribution: DISTRIBUTION,
+    sql: Annotated[
+        str,
+        Field(
+            description="One DuckDB SELECT over the tables preview_data listed. A single table "
+            'is also called data. Quote column names with spaces or diacritics: "počet balení".'
+        ),
+    ],
+    max_rows: Annotated[int, Field(ge=1, le=1000)] = 200,
+) -> QueryResult | str:
+    """Run read-only DuckDB SQL on a distribution's tables and return the rows. Aggregate in SQL
+    (GROUP BY, SUM, filters) instead of fetching raw rows. Downloads the data first if needed.
+    Queries cannot read other files or the network and stop after 30 seconds."""
+    try:
+        return service().query(distribution, sql, max_rows)
+    except DataError as e:
+        return f"Query failed: {e}"
+
+
+@mcp.tool()
+def catalog_info() -> dict:
+    """How fresh the catalog snapshot is (when data.gov.cz published it, when it was indexed)
+    and how many datasets and search entries it holds."""
+    return service().info()
 
 
 def run() -> None:

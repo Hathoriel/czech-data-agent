@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from typing import Literal
 from urllib.parse import quote
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
+
+from .access import Access, best, classify
 
 EU_FILE_TYPE = "http://publications.europa.eu/resource/authority/file-type/"
 EU_DATA_THEME = "http://publications.europa.eu/resource/authority/data-theme/"
@@ -46,6 +49,17 @@ class Distribution(BaseModel):
     download_url: str | None = None
     access_url: str | None = None
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def access(self) -> Access:
+        """What this Distribution can be used for; see access.py."""
+        return classify(self.format, self.media_type, self.download_url, self.access_url)
+
+    @property
+    def url(self) -> str | None:
+        """Where to fetch the data: the download URL, else the access URL."""
+        return self.download_url or self.access_url
+
 
 class Dataset(BaseModel):
     """A Dataset from the Catalog. A Dataset Series is a Dataset with `member_count > 0`."""
@@ -76,9 +90,38 @@ class Dataset(BaseModel):
         return sorted({d.format for d in self.distributions if d.format})
 
     @property
+    def access(self) -> Access:
+        """The most useful Data Access among this Dataset's Distributions."""
+        return best(d.access for d in self.distributions)
+
+    @property
     def catalog_url(self) -> str:
         """Human-facing page of this Dataset on data.gov.cz."""
         return "https://data.gov.cz/datová-sada?iri=" + quote(self.iri, safe="")
+
+    @property
+    def theme_labels(self) -> list[str]:
+        return [THEME_LABELS_CS.get(t, t) for t in self.themes]
+
+
+class SearchEntry(BaseModel):
+    """What search returns: one standalone Dataset, one Dataset Series or one Dataset Family."""
+
+    id: str = Field(description="Dataset IRI, series IRI, or 'family:…' for a Dataset Family")
+    kind: Literal["dataset", "series", "family"]
+    title: str
+    description: str = ""
+    keywords: list[str] = []
+    publisher: Publisher | None = None
+    themes: list[str] = []
+    formats: list[str] = []
+    access: Access = Field("unknown", description="Best Data Access among its Datasets")
+    periodicity: str | None = None
+    temporal_start: str | None = None
+    temporal_end: str | None = None
+    members: list[str] = Field([], description="Member Dataset IRIs of a series or family")
+    variants: list[str] = Field([], description="What tells family members apart, e.g. places")
+    catalog_url: str
 
     @property
     def theme_labels(self) -> list[str]:
