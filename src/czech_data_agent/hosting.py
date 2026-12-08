@@ -129,9 +129,11 @@ def run_http(host: str | None = None, port: int | None = None) -> None:
 
     from .server import service
 
-    svc = service()  # load the model and indexes before the readiness probe answers
+    svc = service()
+    svc.search("warm-up")  # load the embedding model before the readiness probe answers
     max_cache = int(float(os.environ.get("CZECH_DATA_AGENT_CACHE_GB", "5")) * 2**30)
     _keep_cache_small(svc.paths.cache, max_cache)
-    host = host or ("0.0.0.0" if on_apify() else "127.0.0.1")
+    in_container = on_apify() or "ACTOR_WEB_SERVER_PORT" in os.environ
+    host = host or ("0.0.0.0" if in_container else "127.0.0.1")
     port = port or int(os.environ.get("ACTOR_WEB_SERVER_PORT", "8000"))
     uvicorn.run(http_app(), host=host, port=port, log_level="warning")
