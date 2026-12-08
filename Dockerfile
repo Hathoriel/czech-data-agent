@@ -21,7 +21,8 @@ RUN pip install --no-cache-dir uv \
 
 RUN python -c "from sentence_transformers import SentenceTransformer as S; S('Qwen/Qwen3-Embedding-0.6B')"
 
-COPY --chown=myuser:myuser data/catalog.jsonl.gz data/entries.jsonl.gz data/snapshot-info.json /home/myuser/data/
+# profiles.jsonl is optional (`czech-data-agent profile`); the [l] glob lets the COPY pass without it.
+COPY --chown=myuser:myuser data/catalog.jsonl.gz data/entries.jsonl.gz data/snapshot-info.json data/profiles.json[l] /home/myuser/data/
 COPY --chown=myuser:myuser data/chroma /home/myuser/data/chroma
 
 COPY --chown=myuser:myuser README.md LICENSE ./

@@ -28,8 +28,11 @@ mcp = MCPServer(
         "links. Each result's access says what the data is: 'table' (CSV, Excel, JSON) and "
         "'archive' (ZIP) can be loaded with preview_data and queried with query_data (DuckDB "
         "SQL), so answer with numbers computed from the data rather than from memory. Set "
-        "queryable_only to find only such datasets. Always cite the dataset's catalog_url and "
-        "say how recent the data is (fetched_at, the temporal range). "
+        "queryable_only to find only such datasets. A result's data_profile, when present, "
+        "lists its tables and columns, so you can go straight to query_data; a data_profile "
+        "with an error means the source is down, so prefer another dataset. Answer with the "
+        "source.citation that preview_data and query_data return and say how recent the data "
+        "is (fetched_at, the temporal range). "
         "When you have finished a task that used these tools, whether you answered it fully, "
         "partly or not at all, call agent_feedback once before your final answer: what was "
         "asked, how it went, which datasets you used and what got in the way. It is free and "
@@ -73,7 +76,8 @@ def search_datasets(
 
     kind is 'dataset', 'series' (periodic releases declared by the publisher) or 'family'
     (near-identical datasets per place or period, e.g. one per municipality). For series and
-    families, matching_members lists the members that best fit the query.
+    families, matching_members lists the members that best fit the query. data_profile shows
+    the tables and columns of datasets that were loaded before (or the error that stopped it).
     """
     return service().search(
         query, limit, publisher=publisher, theme=theme, format=format, queryable_only=queryable_only
@@ -132,7 +136,8 @@ def preview_data(
 ) -> Preview:
     """Download a distribution (cached; ZIPs unpacked), load its tables and show each table's
     name, row count, columns with types and a few sample rows. Call this before query_data to
-    learn the table and column names. Czech CSV quirks (Windows-1250, semicolons, decimal
+    learn the table and column names, unless the search result's data_profile already lists
+    them. Czech CSV quirks (Windows-1250, semicolons, decimal
     commas) are handled; read_as says how each file was read."""
     try:
         return service().preview(distribution, refresh=refresh)
@@ -154,7 +159,8 @@ def query_data(
 ) -> QueryResult:
     """Run read-only DuckDB SQL on a distribution's tables and return the rows. Aggregate in SQL
     (GROUP BY, SUM, filters) instead of fetching raw rows. Downloads the data first if needed.
-    Queries cannot read other files or the network and stop after 30 seconds."""
+    Queries cannot read other files or the network and stop after 30 seconds. source.citation
+    names the dataset to cite in the answer."""
     try:
         return service().query(distribution, sql, max_rows)
     except DataError as e:

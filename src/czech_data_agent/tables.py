@@ -32,7 +32,7 @@ from typing import Any
 
 import duckdb
 import httpx
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 USER_AGENT = "czech-data-agent/0.2"
 TABLE_EXTENSIONS = {"csv", "tsv", "txt", "xlsx", "xls", "xlsm", "ods", "json"}
@@ -71,6 +71,17 @@ class TableInfo(BaseModel):
     sample: list[dict[str, Any]] = []
 
 
+class Source(BaseModel):
+    """Where the data comes from, ready to cite."""
+
+    dataset: str
+    title: str
+    publisher: str | None = None
+    catalog_url: str
+    temporal: str | None = Field(None, description="Period the dataset says it covers")
+    citation: str
+
+
 class Preview(BaseModel):
     url: str
     fetched_at: str
@@ -78,6 +89,7 @@ class Preview(BaseModel):
     tables: list[TableInfo]
     skipped_files: list[str] = []
     note: str | None = None
+    source: Source | None = None
 
 
 class QueryResult(BaseModel):
@@ -85,6 +97,8 @@ class QueryResult(BaseModel):
     rows: list[list[Any]]
     row_count: int
     truncated: bool
+    fetched_at: str | None = None
+    source: Source | None = None
 
 
 @dataclass
@@ -603,7 +617,14 @@ class TableStore:
             con.close()
         truncated = len(rows) > max_rows
         rows = [[jsonable(v) for v in r] for r in rows[:max_rows]]
-        return QueryResult(columns=columns, rows=rows, row_count=len(rows), truncated=truncated)
+        meta = self._read_meta(folder)
+        return QueryResult(
+            columns=columns,
+            rows=rows,
+            row_count=len(rows),
+            truncated=truncated,
+            fetched_at=meta.fetched_at if meta else None,
+        )
 
 
 def urlsplit_scheme(url: str) -> str:

@@ -91,6 +91,50 @@ def refresh(force: bool = typer.Option(False, help="Rebuild even if the catalog 
 
 
 @app.command()
+def profile(
+    limit: int = typer.Option(0, help="Profile at most this many entries (0: all)."),
+    workers: int = typer.Option(4, help="Downloads in parallel."),
+    retry_errors: bool = typer.Option(False, help="Try again entries whose download failed."),
+    keep_cache: bool = typer.Option(False, help="Keep the downloaded files afterwards."),
+) -> None:
+    """Download each queryable entry once and store its tables and columns (Data Profiles),
+    so search results show them. Profiles already made are skipped."""
+    import shutil
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    from .tables import DataError
+
+    svc = CatalogService()
+    targets = svc.profile_targets(retry_errors)
+    if limit:
+        targets = targets[:limit]
+    typer.echo(f"{len(targets)} entries to profile, {len(svc.profiles)} profiles so far")
+    ok = failed = 0
+
+    def one(url: str) -> str | None:
+        try:
+            svc.preview(url)
+            return None
+        except DataError as e:
+            return str(e)
+        finally:
+            if not keep_cache:
+                shutil.rmtree(svc.tables._dir(url), ignore_errors=True)
+
+    started = time.time()
+    with ThreadPoolExecutor(workers) as pool:
+        futures = {pool.submit(one, url): entry for entry, url in targets}
+        for i, future in enumerate(as_completed(futures), 1):
+            error = future.result()
+            ok, failed = ok + (error is None), failed + (error is not None)
+            if error:
+                typer.echo(f"  ✗ {futures[future][:70]}: {error[:90]}")
+            if i % 25 == 0 or i == len(targets):
+                rate = i / max(time.time() - started, 1e-9)
+                typer.echo(f"{i}/{len(targets)}  ok {ok}  failed {failed}  ({rate:.1f}/s)")
+
+
+@app.command()
 def search(
     query: str,
     limit: int = 10,

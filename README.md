@@ -71,6 +71,11 @@ queries (`eval/search_queries.json`) through every mode.
 
 `uv run czech-data-agent explain "<query>"` shows each index's ranking and how they were fused.
 
+`uv run czech-data-agent profile` downloads each queryable entry once and stores its tables and
+columns. Search results then carry them as `data_profile`, so an assistant can write SQL without a
+preview first, and see which sources are down. `preview_data` and `query_data` update profiles too
+and return a `source.citation` for the answer.
+
 ### Keeping the catalog fresh
 
 data.gov.cz republishes the dump daily. `uv run czech-data-agent refresh` checks its
@@ -151,7 +156,7 @@ instead of a local server.
 ## Roadmap
 
 1. ✅ Catalog ingest, embeddings, vector search, MCP server
-2. ✅ Data access: download distributions, clean, query with DuckDB *(next: precomputed dataset profiles, adapters for APIs and folder listings)*
+2. ✅ Data access: download distributions, clean, query with DuckDB, Data Profiles *(next: adapters for APIs and folder listings)*
 3. ✅ LangGraph agent (`ask`) + graded answer evaluation; HTTP transport and Apify Server Actor
 4. Place resolution (municipality codes) + area reports
 5. Change alerts

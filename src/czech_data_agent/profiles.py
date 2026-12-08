@@ -1,0 +1,107 @@
+"""Data Profiles: what is inside a dataset's table, known before anyone downloads it.
+
+A profile lists a dataset's tables with row counts and columns, or the error its download hit.
+Search results carry it, so an agent can pick a dataset and write SQL without a preview_data
+call first, and can skip datasets whose source is dead.
+
+Profiles are made by `czech-data-agent profile` (all queryable entries, in bulk) and by every
+preview_data or query_data call. They are kept in an append-only JSONL file; the last line
+for a dataset wins.
+"""
+
+from __future__ import annotations
+
+import json
+import threading
+from datetime import UTC, datetime
+from pathlib import Path
+
+from pydantic import BaseModel, Field
+
+from .tables import Preview
+
+MAX_TABLES = 5
+MAX_COLUMNS = 40
+
+
+class TableProfile(BaseModel):
+    name: str
+    rows: int
+    columns: list[str] = Field(description='"name TYPE", as DuckDB loaded them')
+
+
+class DataProfile(BaseModel):
+    dataset: str = Field(description="IRI of the dataset that was profiled")
+    distribution: str
+    profiled_at: str
+    tables: list[TableProfile] = []
+    more_tables: int = 0
+    error: str | None = Field(None, description="Why the data could not be loaded")
+
+
+def from_preview(dataset: str, preview: Preview) -> DataProfile:
+    return DataProfile(
+        dataset=dataset,
+        distribution=preview.url,
+        profiled_at=preview.fetched_at,
+        tables=[
+            TableProfile(
+                name=t.name,
+                rows=t.rows,
+                columns=[f"{c.name} {c.type}" for c in t.columns[:MAX_COLUMNS]]
+                + (
+                    [f"… {len(t.columns) - MAX_COLUMNS} more"]
+                    if len(t.columns) > MAX_COLUMNS
+                    else []
+                ),
+            )
+            for t in preview.tables[:MAX_TABLES]
+        ],
+        more_tables=max(0, len(preview.tables) - MAX_TABLES),
+    )
+
+
+def from_error(dataset: str, url: str, error: str) -> DataProfile:
+    return DataProfile(
+        dataset=dataset,
+        distribution=url,
+        profiled_at=datetime.now(UTC).isoformat(timespec="seconds"),
+        error=error[:300],
+    )
+
+
+class ProfileStore:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._lock = threading.Lock()
+        self._profiles: dict[str, DataProfile] | None = None
+
+    def _all(self) -> dict[str, DataProfile]:
+        if self._profiles is None:
+            profiles = {}
+            if self.path.exists():
+                for line in self.path.read_text(encoding="utf-8").splitlines():
+                    if line.strip():
+                        p = DataProfile.model_validate_json(line)
+                        profiles[p.dataset] = p
+            self._profiles = profiles
+        return self._profiles
+
+    def get(self, dataset: str) -> DataProfile | None:
+        return self._all().get(dataset)
+
+    def first_of(self, datasets: list[str]) -> DataProfile | None:
+        """The first of these datasets that has a profile, preferring a working one."""
+        found = [p for d in datasets if (p := self.get(d))]
+        return next((p for p in found if not p.error), found[0] if found else None)
+
+    def record(self, profile: DataProfile) -> None:
+        with self._lock:
+            self._all()[profile.dataset] = profile
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(profile.model_dump(exclude_defaults=True), ensure_ascii=False))
+                f.write("\n")
+
+    def __len__(self) -> int:
+        return len(self._all())

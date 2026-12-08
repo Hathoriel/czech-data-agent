@@ -9,15 +9,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .access import ACCESS_LABELS_CS, ACCESS_RANK, Access
 from .catalog import load_snapshot
 from .embeddings import CachedEmbedder, Embedder, SentenceTransformerEmbedder
 from .entries import load_entries
 from .models import Dataset, Distribution, SearchEntry
+from .profiles import DataProfile, ProfileStore, from_error, from_preview
 from .search import DenseIndex, Filters, HybridSearcher, MemberMatch, Mode
-from .tables import DataError, Limits, Preview, QueryResult, TableStore
+from .tables import DataError, Limits, Preview, QueryResult, Source, TableStore
 
 # The MCP client may start the server from any working directory, so the default is
 # anchored to the repository, not the cwd.
@@ -54,6 +55,11 @@ class Paths:
     def cache(self) -> Path:
         """Downloaded Distributions and their DuckDB tables."""
         return self.root / "cache"
+
+    @property
+    def profiles(self) -> Path:
+        """Data Profiles: tables and columns of queryable datasets."""
+        return self.root / "profiles.jsonl"
 
     @property
     def info(self) -> Path:
@@ -101,6 +107,11 @@ class EntrySummary(BaseModel):
     member_count: int
     matching_members: list[MemberMatch] = []
     catalog_url: str
+    data_profile: DataProfile | None = Field(
+        None,
+        description="Tables and columns of one of its datasets, if already loaded once; "
+        "an error means the source could not be downloaded or read.",
+    )
     score: float | None = None
 
 
@@ -116,6 +127,7 @@ class DatasetDetail(BaseModel):
     distributions: list[Distribution]
     part_of: str | None = None
     catalog_url: str
+    data_profile: DataProfile | None = None
 
 
 class GroupDetail(EntrySummary):
@@ -165,6 +177,8 @@ class CatalogService:
         self.paths = paths
         self.tables = tables or TableStore(paths.cache, _limits_from_env())
         self._urls: dict[str, str] | None = None  # Distribution IRI or URL → URL to fetch
+        self._owners: dict[str, str] = {}  # URL to fetch → Dataset IRI
+        self.profiles = ProfileStore(paths.profiles)
         self.datasets: dict[str, Dataset] = load_snapshot(paths.snapshot)
         self.entries: dict[str, SearchEntry] = load_entries(paths.entries)
         self.dense = DenseIndex(paths.index, embedder or default_embedder(paths))
@@ -188,6 +202,7 @@ class CatalogService:
             summary = summarize(self.entries[hit.entry_id])
             summary.score = hit.score
             summary.matching_members = hit.matching_members
+            summary.data_profile = self.profile_of(hit.entry_id)
             results.append(summary)
         return results
 
@@ -200,7 +215,8 @@ class CatalogService:
                 reverse=True,
             )[:max_members]
             return GroupDetail(
-                **summarize(entry, description_chars=4000).model_dump(),
+                **summarize(entry, description_chars=4000).model_dump(exclude={"data_profile"}),
+                data_profile=self.profile_of(id),
                 keywords=entry.keywords,
                 members=[MemberMatch(iri=d.iri, title=d.title) for d in newest],
             )
@@ -220,6 +236,7 @@ class CatalogService:
             distributions=sorted(d.distributions, key=query_preference),
             part_of=parent if parent != d.iri else None,
             catalog_url=d.catalog_url,
+            data_profile=self.profiles.get(d.iri),
         )
 
     def info(self) -> dict:
@@ -244,15 +261,19 @@ class CatalogService:
 
         Only URLs the Catalog publishes are fetched, so the tools cannot be pointed at
         arbitrary hosts (internal services, local files)."""
-        if self._urls is None:
-            self._urls = {}
+        if self._urls is None:  # built whole, then published: callers may be threads
+            urls: dict[str, str] = {}
+            owners: dict[str, str] = {}
             for d in self.datasets.values():
                 for dist in d.distributions:
                     if dist.url:
-                        self._urls[dist.iri] = dist.url
+                        urls[dist.iri] = dist.url
+                        owners.setdefault(dist.url, d.iri)
                         for u in (dist.download_url, dist.access_url):
                             if u:
-                                self._urls.setdefault(u, dist.url)
+                                urls.setdefault(u, dist.url)
+            self._owners = owners
+            self._urls = urls
         url = self._urls.get(ref)
         if url is None:
             raise DataError(
@@ -261,8 +282,77 @@ class CatalogService:
             )
         return url
 
+    def profile_targets(self, retry_errors: bool = False) -> list[tuple[str, str]]:
+        """(Search Entry id, distribution URL) for every queryable entry without a profile.
+
+        A series or family is profiled through its newest member: members share a layout."""
+        targets = []
+        for entry in self.entries.values():
+            if entry.access not in ("table", "archive"):
+                continue
+            current = self.profile_of(entry.id)
+            if current and not (retry_errors and current.error):
+                continue
+            ids = entry.members or [entry.id]
+            newest = max(
+                (self.datasets[i] for i in ids if i in self.datasets),
+                key=lambda d: (d.temporal_end or "", d.title),
+                default=None,
+            )
+            dists = sorted(newest.distributions, key=query_preference) if newest else []
+            best = next((x for x in dists if x.access in ("table", "archive") and x.url), None)
+            if best:
+                targets.append((entry.id, best.url))
+        return targets
+
+    def profile_of(self, entry_id: str) -> DataProfile | None:
+        entry = self.entries.get(entry_id)
+        if entry is None or entry.access not in ("table", "archive"):
+            return None
+        return self.profiles.first_of(entry.members or [entry.id])
+
+    def source(self, url: str) -> Source | None:
+        d = self.datasets.get(self._owners.get(url, ""))
+        if d is None:
+            return None
+        publisher = d.publisher.name if d.publisher else None
+        temporal = _temporal(d.temporal_start, d.temporal_end)
+        cite = ", ".join(x for x in (d.title, publisher, d.catalog_url) if x)
+        return Source(
+            dataset=d.iri,
+            title=d.title,
+            publisher=publisher,
+            catalog_url=d.catalog_url,
+            temporal=temporal,
+            citation=f"Zdroj: {cite}",
+        )
+
+    def _record_profile(self, url: str, preview: Preview | None, error: str | None = None):
+        dataset = self._owners.get(url)
+        if dataset is None:
+            return
+        if preview is not None:
+            self.profiles.record(from_preview(dataset, preview))
+        elif error:
+            self.profiles.record(from_error(dataset, url, error))
+
     def preview(self, ref: str, refresh: bool = False) -> Preview:
-        return self.tables.preview(self._catalog_url(ref), refresh=refresh)
+        url = self._catalog_url(ref)
+        try:
+            result = self.tables.preview(url, refresh=refresh)
+        except DataError as e:
+            self._record_profile(url, None, str(e))
+            raise
+        self._record_profile(url, result)
+        result.source = self.source(url)
+        return result
 
     def query(self, ref: str, sql: str, max_rows: int = 200) -> QueryResult:
-        return self.tables.query(self._catalog_url(ref), sql, max_rows)
+        url = self._catalog_url(ref)
+        result = self.tables.query(url, sql, max_rows)
+        dataset = self._owners.get(url)
+        current = self.profiles.get(dataset) if dataset else None
+        if current is None or current.error or current.profiled_at != result.fetched_at:
+            self._record_profile(url, self.tables.preview(url))
+        result.source = self.source(url)
+        return result
