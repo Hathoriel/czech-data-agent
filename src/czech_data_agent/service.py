@@ -69,6 +69,11 @@ class Paths:
         return self.root / "places.json"
 
     @property
+    def areas(self) -> Path:
+        """Key figures of every place, for area_report."""
+        return self.root / "areas.json.gz"
+
+    @property
     def info(self) -> Path:
         """When the snapshot was published and indexed, and how big it is."""
         return self.root / "snapshot-info.json"
@@ -187,6 +192,7 @@ class CatalogService:
         self._owners: dict[str, str] = {}  # URL to fetch → Dataset IRI
         self.profiles = ProfileStore(paths.profiles)
         self._places: Places | None = None
+        self._areas: dict | None = None
         self.datasets: dict[str, Dataset] = load_snapshot(paths.snapshot)
         self.entries: dict[str, SearchEntry] = load_entries(paths.entries)
         self.dense = DenseIndex(paths.index, embedder or default_embedder(paths))
@@ -315,6 +321,18 @@ class CatalogService:
                 self._places = Places(rows, valid_from=rows[0]["platnost_datum"] if rows else None)
                 self._places.save(self.paths.places)
         return self._places
+
+    def area_data(self, rebuild: bool = False) -> dict:
+        """Key figures of every place; extracted from ČSÚ tables on first use (minutes)."""
+        from . import areas
+
+        if self._areas is None or rebuild:
+            if self.paths.areas.exists() and not rebuild:
+                self._areas = areas.load(self.paths.areas)
+            else:
+                self._areas = areas.build(self)
+                areas.save(self._areas, self.paths.areas)
+        return self._areas
 
     def profile_targets(self, retry_errors: bool = False) -> list[tuple[str, str]]:
         """(Search Entry id, distribution URL) for every queryable entry without a profile.

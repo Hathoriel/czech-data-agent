@@ -101,6 +101,10 @@ class QueryResult(BaseModel):
     source: Source | None = None
 
 
+# Bump when loading changes what a table holds, so cached copies are loaded again.
+LOADER_VERSION = 2
+
+
 @dataclass
 class _Meta:
     url: str
@@ -111,6 +115,7 @@ class _Meta:
     last_modified: str | None = None
     tables: list[dict] = field(default_factory=list)
     skipped_files: list[str] = field(default_factory=list)
+    loader: int = 1
 
 
 # ── values ──────────────────────────────────────────────────────────────────────────────────
@@ -226,7 +231,9 @@ def _load_csv(con: duckdb.DuckDBPyConnection, name: str, path: Path) -> str:
         delimiter = None
     if not delimiter or delimiter == "(empty)":
         delimiter = _guess_delimiter(path)
-    options = [f"delim={_q(delimiter)}", "sample_size=50000"]
+    # Sniff types from every row: from a sample, a column of whole numbers whose decimals start
+    # later is typed BIGINT, and DuckDB then rounds "8.85" to 9 without an error.
+    options = [f"delim={_q(delimiter)}", "sample_size=-1"]
     if uses_decimal_comma(path, delimiter):
         options.append("decimal_separator=','")
     base = f"read_csv({_q(str(path))}, {', '.join(options)}"
@@ -490,6 +497,8 @@ class TableStore:
         folder = self._dir(url)
         with self._lock(url):
             meta = self._read_meta(folder)
+            if meta and meta.loader != LOADER_VERSION:
+                meta = None  # loaded by older code: download and load again
             now = datetime.now(UTC)
             if meta and not refresh:
                 checked = datetime.fromisoformat(meta.checked_at)
@@ -536,6 +545,7 @@ class TableStore:
                     last_modified=headers.get("last-modified") if headers else None,
                     tables=tables,
                     skipped_files=skipped,
+                    loader=LOADER_VERSION,
                 )
                 (tmp / "meta.json").write_text(json.dumps(new.__dict__, ensure_ascii=False))
                 shutil.rmtree(folder, ignore_errors=True)

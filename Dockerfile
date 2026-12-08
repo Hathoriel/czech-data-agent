@@ -21,9 +21,9 @@ RUN pip install --no-cache-dir uv \
 
 RUN python -c "from sentence_transformers import SentenceTransformer as S; S('Qwen/Qwen3-Embedding-0.6B')"
 
-# profiles.jsonl and places.json are optional (built by `profile` and on first use); the
-# [l] / [n] globs let the COPY pass without them.
-COPY --chown=myuser:myuser data/catalog.jsonl.gz data/entries.jsonl.gz data/snapshot-info.json data/profiles.json[l] data/places.jso[n] /home/myuser/data/
+# profiles.jsonl, places.json and areas.json.gz are optional (built by `profile`, `areas` and
+# on first use); the [l] / [n] / [z] globs let the COPY pass without them.
+COPY --chown=myuser:myuser data/catalog.jsonl.gz data/entries.jsonl.gz data/snapshot-info.json data/profiles.json[l] data/places.jso[n] data/areas.json.g[z] /home/myuser/data/
 COPY --chown=myuser:myuser data/chroma /home/myuser/data/chroma
 
 COPY --chown=myuser:myuser README.md LICENSE ./

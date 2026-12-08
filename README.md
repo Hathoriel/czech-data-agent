@@ -31,7 +31,7 @@ Catalog Snapshot (30 788 datasets, 303 series)
         ▼
 weighted Reciprocal Rank Fusion (1 : 1 : 0.5)
         ▼
-MCP server: search_datasets · search_members · get_dataset · list_publishers · resolve_place · catalog_info
+MCP server: search_datasets · search_members · get_dataset · list_publishers · resolve_place · area_report · catalog_info
         │
         ▼  on demand, for one distribution
 download (cached, ETag) → unzip safely → fix Czech CSV quirks → DuckDB tables
@@ -151,6 +151,7 @@ instead of a local server.
 | `get_dataset(iri)` | Full detail including every distribution's download URL; for a series, its latest members |
 | `list_publishers(query?)` | Publishing authorities and how many datasets each publishes |
 | `resolve_place(name, level?)` | A municipality, ORP, district or region with its ČSÚ, NUTS/LAU and RÚIAN codes, also from inflected names ("v Brně") |
+| `area_report(place, level?)` | A place's key figures from ČSÚ (population, age structure, births, deaths, migration) with the value five years earlier, the region and Czechia; precomputed by `czech-data-agent areas` |
 | `preview_data(distribution, refresh?)` | Downloads a distribution (cached, ZIPs unpacked) and shows each table's rows, columns with types and sample rows |
 | `query_data(distribution, sql, max_rows?)` | Runs read-only DuckDB SQL over those tables; only URLs listed in the catalog are fetched |
 
@@ -159,7 +160,7 @@ instead of a local server.
 1. ✅ Catalog ingest, embeddings, vector search, MCP server
 2. ✅ Data access: download distributions, clean, query with DuckDB, Data Profiles *(next: adapters for APIs and folder listings)*
 3. ✅ LangGraph agent (`ask`) + graded answer evaluation; HTTP transport and Apify Server Actor
-4. Place resolution (municipality codes) + area reports
+4. ✅ Place resolution (municipality codes) + area reports
 5. Change alerts
 
 ## Development

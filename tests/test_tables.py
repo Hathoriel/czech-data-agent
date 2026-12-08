@@ -199,3 +199,21 @@ def test_detect_encoding():
     assert detect_encoding("žluťoučký".encode()) == "utf-8"
     assert detect_encoding("žluťoučký".encode("cp1250")) == "cp1250"
     assert detect_encoding("﻿a".encode()) == "utf-8-sig"
+
+
+def test_decimals_after_many_whole_numbers_are_not_rounded(store, server):
+    rows = "".join(f"pocet,{i}\n" for i in range(60_000)) + 'mira,"8.849839226"\n'
+    server.files["https://x.test/late.csv"] = ("ukazatel,hodnota\n" + rows).encode()
+    result = store.query(
+        "https://x.test/late.csv", "SELECT hodnota FROM data WHERE ukazatel='mira'"
+    )
+    assert result.rows == [[8.849839226]]
+
+
+def test_copies_loaded_by_older_code_are_loaded_again(store, server):
+    server.files["https://x.test/a.csv"] = b"a\n1\n"
+    store.preview("https://x.test/a.csv")
+    meta = store._dir("https://x.test/a.csv") / "meta.json"
+    meta.write_text(meta.read_text().replace('"loader": 2', '"loader": 1'))
+    store.preview("https://x.test/a.csv")
+    assert len(server.requests) == 2 and '"loader": 2' in meta.read_text()

@@ -9,6 +9,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import Field
 
+from .areas import AreaReport, report
 from .hosting import billing_middleware
 from .limits import rate_limit_middleware
 from .models import THEME_LABELS_CS
@@ -194,6 +195,29 @@ def resolve_place(
         raise ToolError(f"Place register unavailable: {e}") from e
     found: list[Place] = places.resolve(name, level, limit)
     return {"valid_from": places.valid_from, "places": found}
+
+
+@mcp.tool()
+def area_report(
+    place: Annotated[
+        str,
+        Field(description="A municipality, ORP, district or region, as for resolve_place."),
+    ],
+    level: Annotated[Level | None, Field(description="Only this kind of place.")] = None,
+) -> AreaReport:
+    """Key figures for a Czech place from ČSÚ data, in one call: population, average age, age
+    structure, births, deaths and migration, each with its year, the value five years earlier
+    and the same figure for the region and for Czechia. Births, deaths and migration exist only
+    down to ORP: for a municipality they are its ORP's, and area says so. Use it for questions like "how is Humpolec doing" or to compare
+    places; for anything else, search the catalog. Cite each figure's source."""
+    svc = service()
+    try:
+        found = report(svc.area_data(), svc.places(), place, level)
+    except DataError as e:
+        raise ToolError(f"Area figures unavailable: {e}") from e
+    if found is None:
+        raise ToolError(f"No Czech place called {place!r}; try resolve_place.")
+    return found
 
 
 @mcp.tool()

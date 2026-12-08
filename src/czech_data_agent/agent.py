@@ -41,7 +41,9 @@ How to work:
 1. Find candidate datasets with search_datasets. Write queries in Czech, the catalog's \
 language, and use the words a statistics office or municipality would use ("dokončené byty", \
 not "postavené byty"). If nothing fits, try other words before giving up. For a series or \
-family, use search_members to find the member for the place or year in the question.
+family, use search_members to find the member for the place or year in the question. For a \
+general question about a place (its population, age, births, migration), area_report answers \
+in one call.
 2. Pick the dataset that answers the question most directly. Prefer the publisher closest to \
 the place in the question (the city for a city question) and data that covers the period.
 3. Call get_dataset for its distributions. If the result has a data_profile, you already \

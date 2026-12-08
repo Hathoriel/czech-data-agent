@@ -88,8 +88,11 @@ def refresh(force: bool = typer.Option(False, help="Rebuild even if the catalog 
     typer.echo(f"Catalog published {latest} (had {current}); rebuilding …")
     ingest(skip_download=False)
     index(model=_read_info(paths).get("model", DEFAULT_MODEL))
-    places = CatalogService(paths).places(rebuild=True)
+    svc = _build_service(paths)
+    places = svc.places(rebuild=True)
     typer.echo(f"Places: {len(places.places)}, valid from {places.valid_from}")
+    figures = svc.area_data(rebuild=True)
+    typer.echo(f"Area figures: {len(figures['values'])} territories")
 
 
 @app.command()
@@ -134,6 +137,28 @@ def profile(
             if i % 25 == 0 or i == len(targets):
                 rate = i / max(time.time() - started, 1e-9)
                 typer.echo(f"{i}/{len(targets)}  ok {ok}  failed {failed}  ({rate:.1f}/s)")
+
+
+def _build_service(paths: Paths | None = None) -> CatalogService:
+    """For build steps: ČSÚ's full tables run to hundreds of MB, more than a tool call may
+    spend on a download, so allow 30 minutes."""
+    from dataclasses import replace
+
+    svc = CatalogService(paths or Paths())
+    svc.tables.limits = replace(svc.tables.limits, download_timeout_s=1800)
+    return svc
+
+
+@app.command()
+def areas() -> None:
+    """Extract the key figures of every place from ČSÚ tables, for area_report."""
+    svc = _build_service()
+    started = time.time()
+    data = svc.area_data(rebuild=True)
+    typer.echo(
+        f"{len(data['values'])} territories, {len(data['indicators'])} indicators "
+        f"in {time.time() - started:.0f} s → {svc.paths.areas}"
+    )
 
 
 @app.command()
