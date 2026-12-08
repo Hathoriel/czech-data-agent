@@ -1,0 +1,60 @@
+@prefix dcat: <http://www.w3.org/ns/dcat#> .
+@prefix dct: <http://purl.org/dc/terms/> .
+@prefix foaf: <http://xmlns.com/foaf/0.1/> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+@prefix filetype: <http://publications.europa.eu/resource/authority/file-type/> .
+@prefix theme: <http://publications.europa.eu/resource/authority/data-theme/> .
+@prefix freq: <http://publications.europa.eu/resource/authority/frequency/> .
+@prefix ds: <https://example.test/ds/> .
+@prefix org: <https://example.test/org/> .
+
+ds:accidents {
+  ds:accidents a dcat:Dataset ;
+    dct:title "Nehody s účastí chodců"@cs, "Pedestrian accidents"@en ;
+    dct:description "Nehody chodců v Brně od roku 2010."@cs ;
+    dcat:keyword "chodci"@cs, "nehody"@cs, "pedestrians"@en ;
+    dct:publisher org:brno ;
+    dcat:theme theme:TRAN, <http://eurovoc.europa.eu/100> ;
+    dct:accrualPeriodicity freq:ANNUAL ;
+    dct:temporal [ a dct:PeriodOfTime ; dcat:startDate "2010-01-01"^^xsd:date ; dcat:endDate "2021-12-31"^^xsd:date ] ;
+    dcat:distribution ds:accidents-csv .
+  ds:accidents-csv a dcat:Distribution ;
+    dct:title "CSV"@cs ;
+    dct:format filetype:CSV ;
+    dcat:downloadURL <https://example.test/accidents.csv> .
+  org:brno foaf:name "Statutární město Brno"@cs .
+}
+
+ds:stk {
+  ds:stk a dcat:Dataset, dcat:DatasetSeries ;
+    dct:title "Prohlídky vozidel STK"@cs ;
+    dct:description "Denní data z technických kontrol."@cs ;
+    dct:publisher org:md ;
+    dcat:theme theme:TRAN .
+  org:md foaf:name "Ministerstvo dopravy"@cs .
+}
+
+ds:stk-2026-01 {
+  ds:stk-2026-01 a dcat:Dataset ;
+    dct:title "Prohlídky vozidel STK 2026-01"@cs ;
+    dct:publisher org:md ;
+    dcat:inSeries ds:stk .
+}
+
+ds:stk-2026-02 {
+  ds:stk-2026-02 a dcat:Dataset ;
+    dct:title "Prohlídky vozidel STK 2026-02"@cs ;
+    dct:publisher org:md ;
+    dcat:inSeries ds:stk .
+}
+
+ds:budget {
+  ds:budget a dcat:Dataset ;
+    dct:title "Rozpočet obce"@cs ;
+    dct:publisher org:brno ;
+    dcat:theme theme:ECON ;
+    dcat:distribution ds:budget-xlsx .
+  ds:budget-xlsx a dcat:Distribution ;
+    dct:format filetype:XLSX ;
+    dcat:accessURL <https://example.test/budget> .
+}
