@@ -75,3 +75,9 @@ def test_the_bare_address_works_as_the_mcp_endpoint(client):
     response = client.post("/", headers=HEADERS, json=_call("catalog_info", {}))
     assert response.status_code == 200
     assert not response.json()["result"]["isError"]
+
+
+def test_no_standing_event_stream_that_would_keep_the_server_awake(client):
+    response = client.get("/mcp", headers={"Accept": "text/event-stream"})
+    assert response.status_code == 405
+    assert response.headers["allow"] == "POST"

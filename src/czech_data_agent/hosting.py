@@ -99,8 +99,13 @@ class _BrowserPage:
     async def __call__(self, scope, receive, send):
         if scope["type"] == "http" and scope["method"] == "GET":
             request = Request(scope)
-            if request.url.path.rstrip("/") == "/mcp" and _wants_html(request):
-                return await _landing(request)(scope, receive, send)
+            if request.url.path.rstrip("/") == "/mcp":
+                if _wants_html(request):
+                    return await _landing(request)(scope, receive, send)
+                # Tools answer within their POST, so a standing event stream would carry
+                # nothing but pings and keep the server awake; the spec allows declining it.
+                refuse = Response(status_code=405, headers={"Allow": "POST"})
+                return await refuse(scope, receive, send)
         if scope["type"] == "http" and scope["path"] == "/" and scope["method"] != "GET":
             # A client added with the bare address (no /mcp) gets the MCP endpoint anyway.
             scope = {**scope, "path": "/mcp", "raw_path": b"/mcp"}
