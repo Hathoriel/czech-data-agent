@@ -25,7 +25,7 @@ def _requirements() -> list[str]:
         cwd=ROOT,
         text=True,
     )
-    lines = [line.split(";")[0].strip() for line in out.splitlines()]
+    lines = [line.strip() for line in out.splitlines()]  # keep markers: pip skips pywin32
     return [
         line
         for line in lines
@@ -46,7 +46,7 @@ def _download_data() -> None:
 
 
 requirements = _requirements()
-torch = next(r for r in requirements if r.startswith("torch=="))
+torch = next(r for r in requirements if r.startswith("torch==")).split(";")[0].strip()
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git")
@@ -63,7 +63,7 @@ image = (
         }
     )
     .pip_install(torch, index_url="https://download.pytorch.org/whl/cpu")
-    .pip_install(*[r for r in requirements if r != torch])
+    .pip_install(*[r for r in requirements if not r.startswith("torch==")])
     .run_function(_download_model)
     .pip_install(f"git+{REPO}@{CODE_REF}", extra_options="--no-deps")
     .run_function(_download_data)
