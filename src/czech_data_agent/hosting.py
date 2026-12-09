@@ -70,17 +70,22 @@ def http_app():
     return app
 
 
+def start_cache_cleanup() -> None:
+    """Keep downloaded data under CZECH_DATA_AGENT_CACHE_GB in a background thread."""
+    from .server import service
+
+    max_cache = int(float(os.environ.get("CZECH_DATA_AGENT_CACHE_GB", "5")) * 2**30)
+    _keep_cache_small(service().paths.cache, max_cache)
+
+
 def run_http(host: str | None = None, port: int | None = None) -> None:
     import uvicorn
 
     from .server import service
 
-    svc = service()
-    svc.search("warm-up")  # load the embedding model before the readiness probe answers
-    max_cache = int(float(os.environ.get("CZECH_DATA_AGENT_CACHE_GB", "5")) * 2**30)
-    _keep_cache_small(svc.paths.cache, max_cache)
-    # Apify sets ACTOR_WEB_SERVER_PORT, a Hugging Face Space sets SPACE_ID (and serves port 7860).
-    in_container = on_apify() or "ACTOR_WEB_SERVER_PORT" in os.environ or "SPACE_ID" in os.environ
+    service().search("warm-up")  # load the embedding model before the readiness probe answers
+    start_cache_cleanup()
+    in_container = on_apify() or "ACTOR_WEB_SERVER_PORT" in os.environ
     host = host or ("0.0.0.0" if in_container else "127.0.0.1")
     port = port or int(os.environ.get("ACTOR_WEB_SERVER_PORT") or os.environ.get("PORT") or "8000")
     uvicorn.run(http_app(), host=host, port=port, log_level="warning")

@@ -182,16 +182,15 @@ DATA_FILES = [
 
 @app.command()
 def publish(
-    space: str = typer.Option("Hathoriel/czech-open-data", help="Hugging Face Space to deploy."),
     dataset: str = typer.Option(
-        "Hathoriel/czech-data-agent-index", help="Dataset that holds the prebuilt index."
+        "Hathoriel/czech-data-agent-index", help="Hugging Face dataset for the prebuilt index."
     ),
     code_ref: str = typer.Option("", help="Git commit to deploy (default: HEAD, must be pushed)."),
 ) -> None:
-    """Upload the index to a Hugging Face dataset and redeploy the Space with it (needs
-    `hf auth login`). The Space rebuilds from GitHub at the given commit."""
+    """Upload the index to a Hugging Face dataset (`hf auth login`) and deploy the public server
+    on Modal (`modal token new`) with that index and the given commit."""
+    import os
     import subprocess
-    import tempfile
     from pathlib import Path
 
     from huggingface_hub import HfApi
@@ -220,23 +219,8 @@ def publish(
         commit_message=f"Index of {_read_info(paths).get('catalog_published_at', '?')}",
     )
     typer.echo(f"Data: {dataset} @ {data.oid[:8]}")
-
-    api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp)
-        for name in ("Dockerfile", "README.md"):
-            (folder / name).write_bytes((root / "deploy/huggingface" / name).read_bytes())
-        (folder / "CODE_REF").write_text(ref + "\n")
-        (folder / "DATA_REF").write_text(data.oid + "\n")
-        api.upload_folder(
-            repo_id=space,
-            repo_type="space",
-            folder_path=folder,
-            commit_message=f"Deploy {ref[:8]} with data {data.oid[:8]}",
-        )
-    host = space.lower().replace("/", "-").replace("_", "-")
-    typer.echo(f"Space: https://huggingface.co/spaces/{space} (building)")
-    typer.echo(f"MCP URL: https://{host}.hf.space/mcp")
+    env = {**os.environ, "CODE_REF": ref, "DATA_REF": data.oid, "DATASET": dataset}
+    subprocess.run(["uvx", "modal", "deploy", "deploy/modal_app.py"], cwd=root, env=env, check=True)
 
 
 def _build_service(paths: Paths | None = None) -> CatalogService:
