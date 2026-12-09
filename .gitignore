@@ -11,3 +11,4 @@ wheels/
 
 # Downloaded catalog, snapshot, vector index
 /data/
+.wrangler/
