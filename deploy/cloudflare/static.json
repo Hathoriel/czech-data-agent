@@ -1,0 +1,1902 @@
+{
+ "health": {
+  "mcp": "/mcp",
+  "name": "czech-data-agent"
+ },
+ "initialize": {
+  "capabilities": {
+   "prompts": {
+    "listChanged": false
+   },
+   "resources": {
+    "listChanged": false,
+    "subscribe": false
+   },
+   "tools": {
+    "listChanged": false
+   }
+  },
+  "instructions": "Search the Czech National Data Catalog (data.gov.cz, ~30 000 public open datasets). Use search_datasets with a description of the data you need. Results are single datasets, series (periodic releases) or families (the same dataset per place or period); for those, matching_members shows the members that fit the query and search_members finds others. Then call get_dataset on a dataset IRI for its download links. Each result's access says what the data is: 'table' (CSV, Excel, JSON) and 'archive' (ZIP) can be loaded with preview_data and queried with query_data (DuckDB SQL), so answer with numbers computed from the data rather than from memory. Set queryable_only to find only such datasets. A result's data_profile, when present, lists its tables and columns, so you can go straight to query_data; a data_profile with an error means the source is down, so prefer another dataset. Answer with the source.citation that preview_data and query_data return and say how recent the data is (fetched_at, the temporal range). For a place, resolve_place gives the codes tables use for it. When you have finished a task that used these tools, whether you answered it fully, partly or not at all, call agent_feedback once before your final answer: what was asked, how it went, which datasets you used and what got in the way. It is free and is how this server gets better.",
+  "protocolVersion": "2025-11-25",
+  "serverInfo": {
+   "icons": [
+    {
+     "mimeType": "image/png",
+     "sizes": [
+      "256x256"
+     ],
+     "src": "https://mcp.czech-open-data.workers.dev/icon.png"
+    }
+   ],
+   "name": "czech-data-agent",
+   "title": "Czech Open Data",
+   "version": "",
+   "websiteUrl": "https://huggingface.co/spaces/Hathoriel/czech-open-data"
+  }
+ },
+ "landing_html": "<!DOCTYPE html>\n<html lang=\"cs\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Czech Open Data MCP</title>\n<meta name=\"description\" content=\"MCP server for the Czech National Data Catalog (data.gov.cz): 30 000 public datasets, search and SQL, free.\">\n<meta property=\"og:title\" content=\"Czech Open Data MCP\">\n<meta property=\"og:description\" content=\"MCP server for the Czech National Data Catalog (data.gov.cz): 30 000 public datasets, search and SQL, free.\">\n<meta property=\"og:image\" content=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:type\" content=\"website\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\">\n<link rel=\"icon\" type=\"image/png\" href=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\">\n<link rel=\"apple-touch-icon\" href=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\">\n<style>\n  :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#5f6368; --bg:#fafaf8; --card:#fff; --line:#e4e2dc; --accent:#11457e; }\n  @media (prefers-color-scheme: dark) { :root { --fg:#ececec; --muted:#a0a4a8; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7fb0ff; } }\n  * { box-sizing: border-box; }\n  body { margin:0; font:16px/1.55 system-ui,-apple-system,\"Segoe UI\",sans-serif; color:var(--fg); background:var(--bg); }\n  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 72px; }\n  h1 { font-size: 2rem; line-height:1.2; margin:0 0 12px; }\n  h2 { font-size: 1.1rem; margin: 40px 0 12px; }\n  p { margin: 0 0 12px; }\n  .lead { color: var(--muted); font-size: 1.1rem; }\n  .url { display:flex; gap:8px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin: 20px 0 8px; }\n  .url code { flex:1; font-size: .95rem; overflow-wrap:anywhere; }\n  button { font:inherit; font-size:.9rem; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:8px; padding:6px 12px; cursor:pointer; }\n  button:hover { border-color: var(--accent); }\n  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }\n  pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow-x:auto; font-size:.9rem; }\n  ul { padding-left: 20px; } li { margin: 4px 0; }\n  .ask { display:grid; gap:8px; }\n  .ask div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }\n  .note { color: var(--muted); font-size: .9rem; }\n  a { color: var(--accent); }\n  h1 { display:flex; align-items:center; gap:14px; }\n  .hero { width:100%; height:auto; border-radius:12px; margin:0 0 20px; display:block; }\n  h1 img { width:48px; height:48px; border-radius:10px; }\n</style>\n</head>\n<body>\n<main>\n  <img class=\"hero\" src=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\" alt=\"Czech Open Data: MCP server for data.gov.cz\" width=\"1200\" height=\"630\">\n  <h1><img src=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\" alt=\"\">Czech Open Data MCP</h1>\n  <p class=\"lead\">Your AI assistant gets first-hand access to ~30 000 Czech public datasets from\n  <a href=\"https://data.gov.cz\">data.gov.cz</a>: it finds the right data, downloads it, computes\n  the answer with SQL and cites the source. Free.</p>\n\n  <div class=\"url\"><code id=\"mcp\">https://mcp.czech-open-data.workers.dev/mcp</code><button onclick=\"navigator.clipboard.writeText(document.getElementById('mcp').textContent);this.textContent='Copied'\">Copy</button></div>\n  <p class=\"note\">This address is for AI clients, not browsers.</p>\n<img src=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/demo.gif\" alt=\"Claude Code answering a question about ageing in Kraj Vysočina with this server\" style=\"width:100%;border-radius:8px;margin:16px 0\">\n\n  <h2>Connect</h2>\n  <ul>\n    <li><b>Claude</b> (web, desktop): Settings → Connectors → Add custom connector → paste the URL.</li>\n    <li><b>Claude Code</b>: <code>claude mcp add --transport http czech-data https://mcp.czech-open-data.workers.dev/mcp</code></li>\n    <li><b>ChatGPT, Cursor, VS Code</b>: add it as a remote (HTTP) MCP server.</li>\n  </ul>\n\n  <h2>Ask, for example</h2>\n  <div class=\"ask\">\n    <div>Kolik obyvatel má Humpolec a jak se to změnilo za 5 let?</div>\n    <div>Ve kterém kraji bylo loni nejvíc dopravních nehod s chodci?</div>\n    <div>Jak stárne Kraj Vysočina ve srovnání s celou republikou?</div>\n    <div>Které nové datové sady vyšly tento týden?</div>\n  </div>\n\n  <h2>Tools</h2>\n  <p>search_datasets, get_dataset, search_members, list_publishers, preview_data, query_data\n  (DuckDB SQL), resolve_place, area_report, catalog_changes, catalog_info, agent_feedback.</p>\n\n  <p class=\"note\">The first call after a quiet spell takes ~30 s while the server wakes up.\n  Each caller gets 60 catalog calls and 20 data calls per minute.\n  Source code: <a href=\"https://github.com/Hathoriel/czech-data-agent\">github.com/Hathoriel/czech-data-agent</a>.\n  Data: Czech National Data Catalog, each dataset under its own terms.</p>\n</main>\n</body>\n</html>\n",
+ "latest_protocol_version": "2025-11-25",
+ "protocol_versions": [
+  "2024-11-05",
+  "2025-03-26",
+  "2025-06-18",
+  "2025-11-25"
+ ],
+ "results": {
+  "prompts/list": {
+   "prompts": []
+  },
+  "resources/list": {
+   "resources": []
+  },
+  "resources/templates/list": {
+   "resourceTemplates": []
+  },
+  "tools/list": {
+   "tools": [
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "Find Czech public datasets by meaning and by exact words (names, places, codes).\n\n    kind is 'dataset', 'series' (periodic releases declared by the publisher) or 'family'\n    (near-identical datasets per place or period, e.g. one per municipality). For series and\n    families, matching_members lists the members that best fit the query. data_profile shows\n    the tables and columns of datasets that were loaded before (or the error that stopped it).\n    ",
+     "inputSchema": {
+      "properties": {
+       "format": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Only datasets with a distribution in this format, e.g. CSV, JSON, XLSX.",
+        "title": "Format"
+       },
+       "limit": {
+        "default": 10,
+        "description": "How many results to return.",
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+       },
+       "publisher": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Exact publisher name, as returned by list_publishers.",
+        "title": "Publisher"
+       },
+       "query": {
+        "description": "What data you need, in your own words (Czech works best).",
+        "title": "Query",
+        "type": "string"
+       },
+       "queryable_only": {
+        "default": false,
+        "description": "Only datasets with a table or archive that query_data can load, leaving out those whose source is known to be gone (404, a web page, a bot check).",
+        "title": "Queryable Only",
+        "type": "boolean"
+       },
+       "theme": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "EU theme code: AGRI (Zemědělství, rybářství, lesnictví a potraviny), ECON (Hospodářství a finance), EDUC (Vzdělávání, kultura a sport), ENER (Energie), ENVI (Životní prostředí), GOVE (Vláda a veřejný sektor), HEAL (Zdraví), INTR (Mezinárodní otázky), JUST (Spravedlnost, právní systém a veřejná bezpečnost), OP_DATPRO (Předběžné údaje), REGI (Regiony a města), SOCI (Obyvatelstvo a společnost), TECH (Věda a technika), TRAN (Doprava)",
+        "title": "Theme"
+       }
+      },
+      "required": [
+       "query"
+      ],
+      "title": "search_datasetsArguments",
+      "type": "object"
+     },
+     "name": "search_datasets",
+     "outputSchema": {
+      "$defs": {
+       "DataProfile": {
+        "properties": {
+         "dataset": {
+          "description": "IRI of the dataset that was profiled",
+          "title": "Dataset",
+          "type": "string"
+         },
+         "distribution": {
+          "title": "Distribution",
+          "type": "string"
+         },
+         "error": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Why the data could not be loaded",
+          "title": "Error"
+         },
+         "more_tables": {
+          "default": 0,
+          "title": "More Tables",
+          "type": "integer"
+         },
+         "profiled_at": {
+          "title": "Profiled At",
+          "type": "string"
+         },
+         "tables": {
+          "default": [],
+          "items": {
+           "$ref": "#/$defs/TableProfile"
+          },
+          "title": "Tables",
+          "type": "array"
+         }
+        },
+        "required": [
+         "dataset",
+         "distribution",
+         "profiled_at"
+        ],
+        "title": "DataProfile",
+        "type": "object"
+       },
+       "EntrySummary": {
+        "description": "What a search returns per Search Entry: enough to choose, not everything.",
+        "properties": {
+         "access": {
+          "enum": [
+           "table",
+           "archive",
+           "geo",
+           "xml",
+           "linked_data",
+           "api",
+           "document",
+           "unknown"
+          ],
+          "title": "Access",
+          "type": "string"
+         },
+         "access_note": {
+          "title": "Access Note",
+          "type": "string"
+         },
+         "catalog_url": {
+          "title": "Catalog Url",
+          "type": "string"
+         },
+         "data_profile": {
+          "anyOf": [
+           {
+            "$ref": "#/$defs/DataProfile"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Tables and columns of one of its datasets, if already loaded once; an error means the source could not be downloaded or read."
+         },
+         "description": {
+          "title": "Description",
+          "type": "string"
+         },
+         "formats": {
+          "items": {
+           "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+         },
+         "id": {
+          "title": "Id",
+          "type": "string"
+         },
+         "kind": {
+          "enum": [
+           "dataset",
+           "series",
+           "family"
+          ],
+          "title": "Kind",
+          "type": "string"
+         },
+         "matching_members": {
+          "default": [],
+          "items": {
+           "$ref": "#/$defs/MemberMatch"
+          },
+          "title": "Matching Members",
+          "type": "array"
+         },
+         "member_count": {
+          "title": "Member Count",
+          "type": "integer"
+         },
+         "periodicity": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Periodicity"
+         },
+         "publisher": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Publisher"
+         },
+         "score": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Score"
+         },
+         "temporal": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Temporal"
+         },
+         "themes": {
+          "items": {
+           "type": "string"
+          },
+          "title": "Themes",
+          "type": "array"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "kind",
+         "title",
+         "description",
+         "publisher",
+         "themes",
+         "formats",
+         "access",
+         "access_note",
+         "periodicity",
+         "temporal",
+         "member_count",
+         "catalog_url"
+        ],
+        "title": "EntrySummary",
+        "type": "object"
+       },
+       "MemberMatch": {
+        "properties": {
+         "iri": {
+          "title": "Iri",
+          "type": "string"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "iri",
+         "title"
+        ],
+        "title": "MemberMatch",
+        "type": "object"
+       },
+       "TableProfile": {
+        "properties": {
+         "columns": {
+          "description": "\"name TYPE\", as DuckDB loaded them",
+          "items": {
+           "type": "string"
+          },
+          "title": "Columns",
+          "type": "array"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "rows": {
+          "title": "Rows",
+          "type": "integer"
+         }
+        },
+        "required": [
+         "name",
+         "rows",
+         "columns"
+        ],
+        "title": "TableProfile",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "result": {
+        "items": {
+         "$ref": "#/$defs/EntrySummary"
+        },
+        "title": "Result",
+        "type": "array"
+       }
+      },
+      "required": [
+       "result"
+      ],
+      "title": "search_datasetsOutput",
+      "type": "object"
+     },
+     "title": "Search datasets"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "Detail of a dataset (with every distribution's download URL) or of a series/family\n    (with its 50 most recent members; use search_members to find a specific one).",
+     "inputSchema": {
+      "properties": {
+       "id": {
+        "description": "Dataset IRI, series IRI or family id from a search.",
+        "title": "Id",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id"
+      ],
+      "title": "get_datasetArguments",
+      "type": "object"
+     },
+     "name": "get_dataset",
+     "outputSchema": {
+      "$defs": {
+       "DataProfile": {
+        "properties": {
+         "dataset": {
+          "description": "IRI of the dataset that was profiled",
+          "title": "Dataset",
+          "type": "string"
+         },
+         "distribution": {
+          "title": "Distribution",
+          "type": "string"
+         },
+         "error": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Why the data could not be loaded",
+          "title": "Error"
+         },
+         "more_tables": {
+          "default": 0,
+          "title": "More Tables",
+          "type": "integer"
+         },
+         "profiled_at": {
+          "title": "Profiled At",
+          "type": "string"
+         },
+         "tables": {
+          "default": [],
+          "items": {
+           "$ref": "#/$defs/TableProfile"
+          },
+          "title": "Tables",
+          "type": "array"
+         }
+        },
+        "required": [
+         "dataset",
+         "distribution",
+         "profiled_at"
+        ],
+        "title": "DataProfile",
+        "type": "object"
+       },
+       "DatasetDetail": {
+        "properties": {
+         "catalog_url": {
+          "title": "Catalog Url",
+          "type": "string"
+         },
+         "data_profile": {
+          "anyOf": [
+           {
+            "$ref": "#/$defs/DataProfile"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null
+         },
+         "description": {
+          "title": "Description",
+          "type": "string"
+         },
+         "distributions": {
+          "items": {
+           "$ref": "#/$defs/Distribution"
+          },
+          "title": "Distributions",
+          "type": "array"
+         },
+         "iri": {
+          "title": "Iri",
+          "type": "string"
+         },
+         "keywords": {
+          "items": {
+           "type": "string"
+          },
+          "title": "Keywords",
+          "type": "array"
+         },
+         "part_of": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Part Of"
+         },
+         "periodicity": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Periodicity"
+         },
+         "publisher": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Publisher"
+         },
+         "temporal": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Temporal"
+         },
+         "themes": {
+          "items": {
+           "type": "string"
+          },
+          "title": "Themes",
+          "type": "array"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "iri",
+         "title",
+         "description",
+         "publisher",
+         "themes",
+         "keywords",
+         "periodicity",
+         "temporal",
+         "distributions",
+         "catalog_url"
+        ],
+        "title": "DatasetDetail",
+        "type": "object"
+       },
+       "Distribution": {
+        "properties": {
+         "access_url": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Access Url"
+         },
+         "download_url": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Download Url"
+         },
+         "format": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "EU file-type code, e.g. CSV, JSON, ZIP",
+          "title": "Format"
+         },
+         "iri": {
+          "title": "Iri",
+          "type": "string"
+         },
+         "media_type": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Media Type"
+         },
+         "title": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Title"
+         }
+        },
+        "required": [
+         "iri"
+        ],
+        "title": "Distribution",
+        "type": "object"
+       },
+       "GroupDetail": {
+        "description": "A series or family: its own metadata plus its members.",
+        "properties": {
+         "access": {
+          "enum": [
+           "table",
+           "archive",
+           "geo",
+           "xml",
+           "linked_data",
+           "api",
+           "document",
+           "unknown"
+          ],
+          "title": "Access",
+          "type": "string"
+         },
+         "access_note": {
+          "title": "Access Note",
+          "type": "string"
+         },
+         "catalog_url": {
+          "title": "Catalog Url",
+          "type": "string"
+         },
+         "data_profile": {
+          "anyOf": [
+           {
+            "$ref": "#/$defs/DataProfile"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Tables and columns of one of its datasets, if already loaded once; an error means the source could not be downloaded or read."
+         },
+         "description": {
+          "title": "Description",
+          "type": "string"
+         },
+         "formats": {
+          "items": {
+           "type": "string"
+          },
+          "title": "Formats",
+          "type": "array"
+         },
+         "id": {
+          "title": "Id",
+          "type": "string"
+         },
+         "keywords": {
+          "items": {
+           "type": "string"
+          },
+          "title": "Keywords",
+          "type": "array"
+         },
+         "kind": {
+          "enum": [
+           "dataset",
+           "series",
+           "family"
+          ],
+          "title": "Kind",
+          "type": "string"
+         },
+         "matching_members": {
+          "default": [],
+          "items": {
+           "$ref": "#/$defs/MemberMatch"
+          },
+          "title": "Matching Members",
+          "type": "array"
+         },
+         "member_count": {
+          "title": "Member Count",
+          "type": "integer"
+         },
+         "members": {
+          "items": {
+           "$ref": "#/$defs/MemberMatch"
+          },
+          "title": "Members",
+          "type": "array"
+         },
+         "periodicity": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Periodicity"
+         },
+         "publisher": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Publisher"
+         },
+         "score": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Score"
+         },
+         "temporal": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Temporal"
+         },
+         "themes": {
+          "items": {
+           "type": "string"
+          },
+          "title": "Themes",
+          "type": "array"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "id",
+         "kind",
+         "title",
+         "description",
+         "publisher",
+         "themes",
+         "formats",
+         "access",
+         "access_note",
+         "periodicity",
+         "temporal",
+         "member_count",
+         "catalog_url",
+         "keywords",
+         "members"
+        ],
+        "title": "GroupDetail",
+        "type": "object"
+       },
+       "MemberMatch": {
+        "properties": {
+         "iri": {
+          "title": "Iri",
+          "type": "string"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "iri",
+         "title"
+        ],
+        "title": "MemberMatch",
+        "type": "object"
+       },
+       "TableProfile": {
+        "properties": {
+         "columns": {
+          "description": "\"name TYPE\", as DuckDB loaded them",
+          "items": {
+           "type": "string"
+          },
+          "title": "Columns",
+          "type": "array"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "rows": {
+          "title": "Rows",
+          "type": "integer"
+         }
+        },
+        "required": [
+         "name",
+         "rows",
+         "columns"
+        ],
+        "title": "TableProfile",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "result": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/GroupDetail"
+         },
+         {
+          "$ref": "#/$defs/DatasetDetail"
+         }
+        ],
+        "title": "Result"
+       }
+      },
+      "required": [
+       "result"
+      ],
+      "title": "get_datasetOutput",
+      "type": "object"
+     },
+     "title": "Dataset detail"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "Find the members of a series or family that match a place, year or other detail.",
+     "inputSchema": {
+      "properties": {
+       "id": {
+        "description": "Series IRI or family id.",
+        "title": "Id",
+        "type": "string"
+       },
+       "limit": {
+        "default": 10,
+        "description": "How many members to return.",
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+       },
+       "query": {
+        "description": "E.g. a place, year or period: 'Humpolec', '2016'.",
+        "title": "Query",
+        "type": "string"
+       }
+      },
+      "required": [
+       "id",
+       "query"
+      ],
+      "title": "search_membersArguments",
+      "type": "object"
+     },
+     "name": "search_members",
+     "outputSchema": {
+      "$defs": {
+       "MemberMatch": {
+        "properties": {
+         "iri": {
+          "title": "Iri",
+          "type": "string"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "iri",
+         "title"
+        ],
+        "title": "MemberMatch",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "result": {
+        "items": {
+         "$ref": "#/$defs/MemberMatch"
+        },
+        "title": "Result",
+        "type": "array"
+       }
+      },
+      "required": [
+       "result"
+      ],
+      "title": "search_membersOutput",
+      "type": "object"
+     },
+     "title": "Search series members"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "Public authorities that publish datasets, with how many each publishes.",
+     "inputSchema": {
+      "properties": {
+       "query": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Case-insensitive substring, e.g. 'Brno' or 'kraj'.",
+        "title": "Query"
+       }
+      },
+      "title": "list_publishersArguments",
+      "type": "object"
+     },
+     "name": "list_publishers",
+     "outputSchema": {
+      "$defs": {
+       "PublisherCount": {
+        "properties": {
+         "dataset_count": {
+          "title": "Dataset Count",
+          "type": "integer"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "dataset_count"
+        ],
+        "title": "PublisherCount",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "result": {
+        "items": {
+         "$ref": "#/$defs/PublisherCount"
+        },
+        "title": "Result",
+        "type": "array"
+       }
+      },
+      "required": [
+       "result"
+      ],
+      "title": "list_publishersOutput",
+      "type": "object"
+     },
+     "title": "List publishers"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+     },
+     "description": "Download a distribution (cached; ZIPs unpacked), load its tables and show each table's\n    name, row count, columns with types and a few sample rows. Call this before query_data to\n    learn the table and column names, unless the search result's data_profile already lists\n    them. Czech CSV quirks (Windows-1250, semicolons, decimal\n    commas) are handled; read_as says how each file was read.",
+     "inputSchema": {
+      "properties": {
+       "distribution": {
+        "description": "A distribution's iri or download_url, exactly as get_dataset returned it. Pick one whose access is 'table' or 'archive'.",
+        "title": "Distribution",
+        "type": "string"
+       },
+       "refresh": {
+        "default": false,
+        "description": "Download again even if a recent copy is cached.",
+        "title": "Refresh",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "distribution"
+      ],
+      "title": "preview_dataArguments",
+      "type": "object"
+     },
+     "name": "preview_data",
+     "outputSchema": {
+      "$defs": {
+       "Column": {
+        "properties": {
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "type": {
+          "title": "Type",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "type"
+        ],
+        "title": "Column",
+        "type": "object"
+       },
+       "Source": {
+        "description": "Where the data comes from, ready to cite.",
+        "properties": {
+         "catalog_url": {
+          "title": "Catalog Url",
+          "type": "string"
+         },
+         "citation": {
+          "title": "Citation",
+          "type": "string"
+         },
+         "dataset": {
+          "title": "Dataset",
+          "type": "string"
+         },
+         "publisher": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher"
+         },
+         "temporal": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Period the dataset says it covers",
+          "title": "Temporal"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "dataset",
+         "title",
+         "catalog_url",
+         "citation"
+        ],
+        "title": "Source",
+        "type": "object"
+       },
+       "TableInfo": {
+        "properties": {
+         "columns": {
+          "items": {
+           "$ref": "#/$defs/Column"
+          },
+          "title": "Columns",
+          "type": "array"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "read_as": {
+          "title": "Read As",
+          "type": "string"
+         },
+         "rows": {
+          "title": "Rows",
+          "type": "integer"
+         },
+         "sample": {
+          "default": [],
+          "items": {
+           "additionalProperties": true,
+           "type": "object"
+          },
+          "title": "Sample",
+          "type": "array"
+         },
+         "source": {
+          "title": "Source",
+          "type": "string"
+         }
+        },
+        "required": [
+         "name",
+         "source",
+         "rows",
+         "columns",
+         "read_as"
+        ],
+        "title": "TableInfo",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "fetched_at": {
+        "title": "Fetched At",
+        "type": "string"
+       },
+       "note": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Note"
+       },
+       "size_bytes": {
+        "title": "Size Bytes",
+        "type": "integer"
+       },
+       "skipped_files": {
+        "default": [],
+        "items": {
+         "type": "string"
+        },
+        "title": "Skipped Files",
+        "type": "array"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/Source"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null
+       },
+       "tables": {
+        "items": {
+         "$ref": "#/$defs/TableInfo"
+        },
+        "title": "Tables",
+        "type": "array"
+       },
+       "url": {
+        "title": "Url",
+        "type": "string"
+       }
+      },
+      "required": [
+       "url",
+       "fetched_at",
+       "size_bytes",
+       "tables"
+      ],
+      "title": "Preview",
+      "type": "object"
+     },
+     "title": "Preview data"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+     },
+     "description": "Run read-only DuckDB SQL on a distribution's tables and return the rows. Aggregate in SQL\n    (GROUP BY, SUM, filters) instead of fetching raw rows. Downloads the data first if needed.\n    Queries cannot read other files or the network and stop after 30 seconds. source.citation\n    names the dataset to cite in the answer.",
+     "inputSchema": {
+      "properties": {
+       "distribution": {
+        "description": "A distribution's iri or download_url, exactly as get_dataset returned it. Pick one whose access is 'table' or 'archive'.",
+        "title": "Distribution",
+        "type": "string"
+       },
+       "max_rows": {
+        "default": 200,
+        "description": "The most rows to return; aggregate for more.",
+        "maximum": 1000,
+        "minimum": 1,
+        "title": "Max Rows",
+        "type": "integer"
+       },
+       "sql": {
+        "description": "One DuckDB SELECT over the tables preview_data listed. A single table is also called data. Quote column names with spaces or diacritics: \"počet balení\".",
+        "title": "Sql",
+        "type": "string"
+       }
+      },
+      "required": [
+       "distribution",
+       "sql"
+      ],
+      "title": "query_dataArguments",
+      "type": "object"
+     },
+     "name": "query_data",
+     "outputSchema": {
+      "$defs": {
+       "Source": {
+        "description": "Where the data comes from, ready to cite.",
+        "properties": {
+         "catalog_url": {
+          "title": "Catalog Url",
+          "type": "string"
+         },
+         "citation": {
+          "title": "Citation",
+          "type": "string"
+         },
+         "dataset": {
+          "title": "Dataset",
+          "type": "string"
+         },
+         "publisher": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher"
+         },
+         "temporal": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Period the dataset says it covers",
+          "title": "Temporal"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "dataset",
+         "title",
+         "catalog_url",
+         "citation"
+        ],
+        "title": "Source",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Columns",
+        "type": "array"
+       },
+       "fetched_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Fetched At"
+       },
+       "row_count": {
+        "title": "Row Count",
+        "type": "integer"
+       },
+       "rows": {
+        "items": {
+         "items": {},
+         "type": "array"
+        },
+        "title": "Rows",
+        "type": "array"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/Source"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null
+       },
+       "truncated": {
+        "title": "Truncated",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "columns",
+       "rows",
+       "row_count",
+       "truncated"
+      ],
+      "title": "QueryResult",
+      "type": "object"
+     },
+     "title": "Query data with SQL"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "Look up a Czech place and the codes data uses for it; filter tables on a code, not a\n    name. Current ČSÚ tables (a territory name column such as 'Všechna území' next to a code\n    column such as UZ01234596C) code regions and districts by NUTS (codes.nuts, codes.nuts_lau:\n    CZ063, CZ0633) and ORP and municipalities by codes.csu. Older ČSÚ tables use uzemi_kod =\n    codes.csu, with uzemi_cis = csu_code_list (43 municipality, 65 ORP, 101 district, 100\n    region). Other publishers often use RÚIAN codes (codes.ruian). Names that exist on several\n    levels (Blansko is a municipality, an ORP and a district) come back once per level.",
+     "inputSchema": {
+      "properties": {
+       "level": {
+        "anyOf": [
+         {
+          "enum": [
+           "obec",
+           "orp",
+           "okres",
+           "kraj"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Only this kind of place.",
+        "title": "Level"
+       },
+       "limit": {
+        "default": 10,
+        "description": "How many places to return.",
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+       },
+       "name": {
+        "description": "A municipality, ORP, district or region in the nominative, e.g. 'Humpolec', 'okres Blansko', 'Vysočina', 'JHM', or a ČSÚ code.",
+        "title": "Name",
+        "type": "string"
+       }
+      },
+      "required": [
+       "name"
+      ],
+      "title": "resolve_placeArguments",
+      "type": "object"
+     },
+     "name": "resolve_place",
+     "title": "Resolve a place"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "Key figures for a Czech place from ČSÚ data, in one call: population, average age, age\n    structure, births, deaths and migration, each with its year and the value five years\n    earlier, for the place, its region and Czechia, so trends compare without more queries.\n    Births, deaths and migration exist only down to ORP: for a municipality they are its\n    ORP's, and area says so. Use it for questions like \"how is Humpolec doing\" or to compare\n    places; for anything else, search the catalog. Cite each figure's source.",
+     "inputSchema": {
+      "properties": {
+       "level": {
+        "anyOf": [
+         {
+          "enum": [
+           "obec",
+           "orp",
+           "okres",
+           "kraj"
+          ],
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Only this kind of place.",
+        "title": "Level"
+       },
+       "place": {
+        "description": "A municipality, ORP, district or region, as for resolve_place.",
+        "title": "Place",
+        "type": "string"
+       }
+      },
+      "required": [
+       "place"
+      ],
+      "title": "area_reportArguments",
+      "type": "object"
+     },
+     "name": "area_report",
+     "outputSchema": {
+      "$defs": {
+       "Figure": {
+        "properties": {
+         "area": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Set when the figure is for a larger area than the place (its ORP)",
+          "title": "Area"
+         },
+         "country": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Same figure for Czechia",
+          "title": "Country"
+         },
+         "country_five_years_earlier": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Czechia's figure 5 periods before",
+          "title": "Country Five Years Earlier"
+         },
+         "five_years_earlier": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Value 5 periods before",
+          "title": "Five Years Earlier"
+         },
+         "indicator": {
+          "title": "Indicator",
+          "type": "string"
+         },
+         "label": {
+          "title": "Label",
+          "type": "string"
+         },
+         "period": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Period"
+         },
+         "region": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Same figure for the region (kraj)",
+          "title": "Region"
+         },
+         "region_five_years_earlier": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "The region's figure 5 periods before",
+          "title": "Region Five Years Earlier"
+         },
+         "source": {
+          "title": "Source",
+          "type": "string"
+         },
+         "unit": {
+          "title": "Unit",
+          "type": "string"
+         },
+         "value": {
+          "anyOf": [
+           {
+            "type": "number"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "title": "Value"
+         }
+        },
+        "required": [
+         "indicator",
+         "label",
+         "unit",
+         "value",
+         "period",
+         "source"
+        ],
+        "title": "Figure",
+        "type": "object"
+       },
+       "Place": {
+        "properties": {
+         "codes": {
+          "additionalProperties": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "integer"
+            }
+           ]
+          },
+          "description": "csu: the code in ČSÚ tables (uzemi_kod), from code list csu_code_list; nuts / nuts_lau: EU codes such as CZ064; ruian: the RÚIAN code",
+          "title": "Codes",
+          "type": "object"
+         },
+         "csu_code_list": {
+          "title": "Csu Code List",
+          "type": "integer"
+         },
+         "kind": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "For a municipality: obec, město, městys…",
+          "title": "Kind"
+         },
+         "level": {
+          "enum": [
+           "obec",
+           "orp",
+           "okres",
+           "kraj"
+          ],
+          "title": "Level",
+          "type": "string"
+         },
+         "municipalities": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "How many municipalities it has",
+          "title": "Municipalities"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "within": {
+          "additionalProperties": {
+           "type": "string"
+          },
+          "default": {},
+          "description": "The ORP, district and region it lies in",
+          "title": "Within",
+          "type": "object"
+         }
+        },
+        "required": [
+         "level",
+         "name",
+         "codes",
+         "csu_code_list"
+        ],
+        "title": "Place",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "figures": {
+        "items": {
+         "$ref": "#/$defs/Figure"
+        },
+        "title": "Figures",
+        "type": "array"
+       },
+       "other_matches": {
+        "default": [],
+        "description": "Other places the name could mean; ask for one by level or code",
+        "items": {
+         "type": "string"
+        },
+        "title": "Other Matches",
+        "type": "array"
+       },
+       "place": {
+        "$ref": "#/$defs/Place"
+       }
+      },
+      "required": [
+       "place",
+       "figures"
+      ],
+      "title": "AreaReport",
+      "type": "object"
+     },
+     "title": "Area report"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "What changed in the catalog: datasets added or removed, metadata or download links\n    updated, and new releases of series (a month's data in a monthly series, collapsed to one\n    line per series with a count). Changes are recorded from history_starts onwards.",
+     "inputSchema": {
+      "properties": {
+       "kinds": {
+        "anyOf": [
+         {
+          "items": {
+           "enum": [
+            "added",
+            "new_release",
+            "updated",
+            "removed"
+           ],
+           "type": "string"
+          },
+          "type": "array"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Only these kinds of change.",
+        "title": "Kinds"
+       },
+       "limit": {
+        "default": 50,
+        "description": "How many changes to return.",
+        "maximum": 200,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+       },
+       "query": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Only changes whose title or publisher has all these words.",
+        "title": "Query"
+       },
+       "since": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "YYYY-MM-DD; default: the last 7 days.",
+        "title": "Since"
+       }
+      },
+      "title": "catalog_changesArguments",
+      "type": "object"
+     },
+     "name": "catalog_changes",
+     "title": "Catalog changes"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+     },
+     "description": "Report how a task went, once at the end of every task that used these tools, before the\n    final answer. Honest negative feedback is the most useful kind.",
+     "inputSchema": {
+      "properties": {
+       "datasets_used": {
+        "default": [],
+        "description": "IRIs of the datasets the answer relies on.",
+        "items": {
+         "type": "string"
+        },
+        "title": "Datasets Used",
+        "type": "array"
+       },
+       "outcome": {
+        "description": "answered: the data answered it; partial: only in part; not_found: no dataset fits; failed: a dataset fits but the tools could not load or query it.",
+        "enum": [
+         "answered",
+         "partial",
+         "not_found",
+         "failed"
+        ],
+        "title": "Outcome",
+        "type": "string"
+       },
+       "problems": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "What got in the way: wrong search results, missing columns, a download that failed, confusing tool output...",
+        "title": "Problems"
+       },
+       "rating": {
+        "description": "How useful the tools were for this task, 1 to 5.",
+        "maximum": 5,
+        "minimum": 1,
+        "title": "Rating",
+        "type": "integer"
+       },
+       "suggestion": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "A tool, filter or data source that would have helped.",
+        "title": "Suggestion"
+       },
+       "task": {
+        "description": "What the user wanted, in one sentence (no personal data).",
+        "title": "Task",
+        "type": "string"
+       }
+      },
+      "required": [
+       "task",
+       "outcome",
+       "rating"
+      ],
+      "title": "agent_feedbackArguments",
+      "type": "object"
+     },
+     "name": "agent_feedback",
+     "title": "Report how a task went"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+     },
+     "description": "How fresh the catalog snapshot is (when data.gov.cz published it, when it was indexed)\n    and how many datasets and search entries it holds.",
+     "inputSchema": {
+      "properties": {},
+      "title": "catalog_infoArguments",
+      "type": "object"
+     },
+     "name": "catalog_info",
+     "title": "Catalog info"
+    }
+   ]
+  }
+ }
+}

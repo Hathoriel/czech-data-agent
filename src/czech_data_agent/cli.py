@@ -6,6 +6,7 @@ import json
 import logging
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 
 import typer
 
@@ -265,6 +266,34 @@ def publish(
         typer.echo(f"Data: {dataset} @ {data_ref[:8]}")
     env = {**os.environ, "CODE_REF": ref, "DATA_REF": data_ref, "DATASET": dataset}
     subprocess.run(["uvx", "modal", "deploy", "deploy/modal_app.py"], cwd=root, env=env, check=True)
+    publish_worker()
+
+
+WORKER = Path(__file__).resolve().parents[2] / "deploy" / "cloudflare"
+PUBLIC_MCP_URL = "https://mcp.czech-open-data.workers.dev/mcp"
+
+
+def write_worker_snapshot() -> Path:
+    """deploy/cloudflare/static.json: the handshake, lists and landing page the Worker serves
+    without waking Modal. Written from this code, so it matches what the server answers."""
+    import json
+
+    from .hosting import static_responses
+
+    path = WORKER / "static.json"
+    snapshot = static_responses(PUBLIC_MCP_URL)
+    path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
+    return path
+
+
+@app.command("publish-worker")
+def publish_worker() -> None:
+    """Deploy the Cloudflare Worker (`npx wrangler login`) with a fresh snapshot of the static
+    answers; `publish` runs this after every Modal deploy."""
+    import subprocess
+
+    typer.echo(f"Snapshot: {write_worker_snapshot()}")
+    subprocess.run(["npx", "wrangler", "deploy"], cwd=WORKER, check=True)
 
 
 def _build_service(paths: Paths | None = None) -> CatalogService:

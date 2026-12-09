@@ -1,6 +1,10 @@
-// A nicer public address for the MCP server on Modal. Forwards every request as is; passes the
-// caller's IP on, so the rate limit counts callers, not this Worker, and the
-// landing page shows this address.
+// A nicer public address for the MCP server on Modal. Answers what does not depend on the data
+// itself (the MCP handshake, the tool list, the landing page) from static.json, so directory
+// crawlers and health probes do not wake the Modal container; forwards tool calls and anything
+// else as is, passing the caller's IP on, so the rate limit counts callers, not this Worker.
+// static.json is written from the server's code by `czech-data-agent publish-worker`.
+import STATIC from "./static.json";
+
 const ORIGIN = "https://lukas-kotol--czech-open-data.us-east.modal.run";
 const PUBLIC = "https://mcp.czech-open-data.workers.dev";
 
@@ -61,9 +65,19 @@ Allow: /
 # Agent card: ${PUBLIC}/.well-known/agent-card.json
 `;
 
-// One log line per request (Workers Logs, `wrangler tail`): who is calling. No IP is kept;
-// the network's owner (ASN organization) and country are enough to tell crawlers from people.
-async function logRequest(request, url) {
+// The JSON-RPC message of a POST to the MCP endpoint, or null when it is not one.
+async function rpcMessage(request) {
+  try {
+    return await request.clone().json();
+  } catch {
+    return null; // not JSON: forwarded anyway, the server answers the error
+  }
+}
+
+// One log line per request (Workers Logs, `wrangler tail`): who is calling and whether Modal
+// was woken. No IP is kept; the network's owner (ASN organization) and country are enough to
+// tell crawlers from people.
+function logRequest(request, url, body, answeredBy) {
   const cf = request.cf || {};
   const entry = {
     method: request.method,
@@ -72,50 +86,108 @@ async function logRequest(request, url) {
     country: cf.country,
     network: cf.asOrganization,
     asn: cf.asn,
+    by: answeredBy,
   };
-  if (request.method === "POST" && url.pathname === "/mcp") {
-    try {
-      const body = await request.clone().json();
-      const message = Array.isArray(body) ? body[0] : body;
-      entry.rpc = message?.method;
-      if (message?.method === "tools/call") entry.tool = message.params?.name;
-      if (message?.method === "initialize") entry.client = message.params?.clientInfo;
-    } catch {
-      // not JSON: forward it anyway, the server answers the error
-    }
+  const message = Array.isArray(body) ? body[0] : body;
+  if (message && typeof message === "object") {
+    entry.rpc = message.method;
+    if (message.method === "tools/call") entry.tool = message.params?.name;
+    if (message.method === "initialize") entry.client = message.params?.clientInfo;
   }
   console.log(JSON.stringify(entry));
+}
+
+const isMcpPath = (path) => path === "/mcp" || path === "/mcp/";
+
+// What the server's GET routes answer (hosting.py): MCP clients asking /mcp for an event
+// stream are declined, browsers and link previews get the page, health checks get JSON.
+function page(request, url) {
+  const accept = request.headers.get("Accept") || "";
+  if (isMcpPath(url.pathname) && accept.includes("text/event-stream")) {
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
+  }
+  if (isMcpPath(url.pathname) || accept.includes("text/html")) {
+    return new Response(STATIC.landing_html, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+  }
+  return Response.json(STATIC.health);
+}
+
+// The answer to a handshake or list request, as the stateless server gives it, or null to
+// forward the message to Modal (tool calls, batches, cursors, unknown protocol versions).
+function staticAnswer(request, message) {
+  if (!message || typeof message !== "object" || Array.isArray(message)) return null;
+  if (message.jsonrpc !== "2.0" || typeof message.method !== "string") return null;
+  if (!(request.headers.get("Content-Type") || "").includes("application/json")) return null;
+  if (!(request.headers.get("Accept") || "").includes("application/json")) return null;
+  const version = request.headers.get("mcp-protocol-version");
+  if (version && !STATIC.protocol_versions.includes(version)) return null;
+
+  if (!("id" in message)) {
+    // A notification (initialized, cancelled): a stateless server only acknowledges it.
+    return message.method.startsWith("notifications/") ? new Response(null, { status: 202 }) : null;
+  }
+  let result = null;
+  if (message.method === "initialize") {
+    const asked = message.params?.protocolVersion;
+    const agreed = STATIC.protocol_versions.includes(asked) ? asked : STATIC.latest_protocol_version;
+    result = { ...STATIC.initialize, protocolVersion: agreed };
+  } else if (message.method === "ping") {
+    result = {};
+  } else if (message.method in STATIC.results && !message.params?.cursor) {
+    result = STATIC.results[message.method];
+  }
+  return result && Response.json({ jsonrpc: "2.0", id: message.id, result });
+}
+
+// A response the Worker gives itself, or null to forward the request to Modal.
+async function answerHere(request, url, env) {
+  const mcpPost = request.method === "POST" && (isMcpPath(url.pathname) || url.pathname === "/");
+  const body = mcpPost ? await rpcMessage(request) : null;
+  const response = localResponse(request, url, env, body);
+  logRequest(request, url, body, response ? "worker" : "modal");
+  return response;
+}
+
+function localResponse(request, url, env, body) {
+  if (request.method === "POST") {
+    return body === null ? null : staticAnswer(request, body);
+  }
+  if (["GET", "HEAD"].includes(request.method) && (url.pathname === "/" || isMcpPath(url.pathname))) {
+    return page(request, url);
+  }
+  if (url.pathname === "/.well-known/agent-card.json" || url.pathname === "/.well-known/agent.json") {
+    return Response.json(AGENT_CARD, {
+      headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" },
+    });
+  }
+  if (url.pathname === "/robots.txt") {
+    // An API, not pages: crawlers and agents may read it all.
+    return new Response(ROBOTS, {
+      headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" },
+    });
+  }
+  if (url.pathname === "/icon.png" || url.pathname === "/favicon.ico") {
+    return new Response(ICON_PNG, {
+      headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" },
+    });
+  }
+  if (url.pathname === "/.well-known/glama.json" && env.GLAMA_CLAIM) {
+    // Glama's connector ownership proof: the token from the Glama claim panel.
+    return Response.json({ $schema: "https://glama.ai/mcp/schemas/connector.json", claim: env.GLAMA_CLAIM });
+  }
+  if (url.pathname.startsWith("/.well-known/")) {
+    // OAuth discovery (oauth-protected-resource, oauth-authorization-server) and other probes:
+    // the server needs no login, so answer here without waking Modal.
+    return new Response("Not Found", { status: 404 });
+  }
+  return null;
 }
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    await logRequest(request, url);
-    if (url.pathname === "/.well-known/agent-card.json" || url.pathname === "/.well-known/agent.json") {
-      return Response.json(AGENT_CARD, {
-        headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "public, max-age=3600" },
-      });
-    }
-    if (url.pathname === "/robots.txt") {
-      // An API, not pages: crawlers and agents may read it all.
-      return new Response(ROBOTS, {
-        headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=86400" },
-      });
-    }
-    if (url.pathname === "/icon.png" || url.pathname === "/favicon.ico") {
-      return new Response(ICON_PNG, {
-        headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" },
-      });
-    }
-    if (url.pathname === "/.well-known/glama.json" && env.GLAMA_CLAIM) {
-      // Glama's connector ownership proof: the token from the Glama claim panel.
-      return Response.json({ $schema: "https://glama.ai/mcp/schemas/connector.json", claim: env.GLAMA_CLAIM });
-    }
-    if (url.pathname.startsWith("/.well-known/")) {
-      // OAuth discovery (oauth-protected-resource, oauth-authorization-server) and other probes:
-      // the server needs no login, so answer here without waking Modal.
-      return new Response("Not Found", { status: 404 });
-    }
+    const local = await answerHere(request, url, env);
+    if (local) return local;
     const headers = new Headers(request.headers);
     // Modal's proxy replaces X-Forwarded-For with this Worker's address, so the caller's IP
     // travels in X-Client-IP, trusted by the server only with the shared secret.

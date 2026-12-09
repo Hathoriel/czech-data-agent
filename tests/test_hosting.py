@@ -1,3 +1,4 @@
+import json
 import os
 import time
 
@@ -88,3 +89,12 @@ def test_no_standing_event_stream_that_would_keep_the_server_awake(client):
     response = client.get("/mcp", headers={"Accept": "text/event-stream"})
     assert response.status_code == 405
     assert response.headers["allow"] == "POST"
+
+
+def test_worker_snapshot_matches_the_server():
+    # deploy/cloudflare answers the handshake and lists from static.json; a stale copy would
+    # show clients tools that differ from what the server runs (`czech-data-agent publish-worker`).
+    from czech_data_agent.cli import PUBLIC_MCP_URL, WORKER
+
+    committed = json.loads((WORKER / "static.json").read_text(encoding="utf-8"))
+    assert committed == hosting.static_responses(PUBLIC_MCP_URL)

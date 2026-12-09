@@ -107,6 +107,59 @@ class _BrowserPage:
         await self.app(scope, receive, send)
 
 
+PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
+STATIC_METHODS = ("tools/list", "prompts/list", "resources/list", "resources/templates/list")
+
+
+def static_responses(public_url: str) -> dict:
+    """What the server answers to requests that do not depend on the data: the MCP handshake,
+    the lists, the landing page. deploy/cloudflare serves these itself, so directory crawlers
+    and health probes do not wake the Modal container; only tool calls reach it."""
+    from starlette.testclient import TestClient
+
+    from .server import mcp
+
+    accept = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+    out: dict = {"protocol_versions": [], "results": {}}
+    app = mcp.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
+    with TestClient(app) as client:
+
+        def result(method: str, version: str | None, params: dict | None = None) -> dict:
+            headers = {**accept, **({"mcp-protocol-version": version} if version else {})}
+            body = {"jsonrpc": "2.0", "id": 1, "method": method}
+            response = client.post("/mcp", headers=headers, json={**body, "params": params or {}})
+            response.raise_for_status()
+            return response.json()["result"]
+
+        def initialize(version: str) -> dict:
+            info = {"name": "snapshot", "version": "0"}
+            params = {"protocolVersion": version, "capabilities": {}, "clientInfo": info}
+            return result("initialize", None, params)
+
+        # A version the server does not know gets its newest one back.
+        latest = initialize("1900-01-01")
+        out["initialize"] = latest
+        out["latest_protocol_version"] = latest["protocolVersion"]
+        for version in PROTOCOL_VERSIONS:
+            answer = initialize(version)
+            if answer["protocolVersion"] != version:
+                continue
+            if {**answer, "protocolVersion": None} != {**latest, "protocolVersion": None}:
+                raise ValueError(f"initialize differs for {version}: store it per version")
+            out["protocol_versions"].append(version)
+        # Without the header the spec has the server assume 2025-03-26.
+        for method in STATIC_METHODS:
+            answers = [result(method, v) for v in [None, *out["protocol_versions"]]]
+            if any(a != answers[0] for a in answers):
+                raise ValueError(f"{method} differs by protocol version: store it per version")
+            out["results"][method] = answers[0]
+
+    page = (Path(__file__).parent / "static" / "index.html").read_text(encoding="utf-8")
+    out["landing_html"] = page.replace("MCP_URL", html.escape(public_url))
+    out["health"] = {"name": "czech-data-agent", "mcp": "/mcp"}
+    return out
+
+
 def start_cache_cleanup() -> None:
     """Keep downloaded data under CZECH_DATA_AGENT_CACHE_GB in a background thread."""
     from .server import service

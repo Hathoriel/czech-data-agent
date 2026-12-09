@@ -149,7 +149,10 @@ Claude Desktop (`claude_desktop_config.json`):
 `http://127.0.0.1:8000/mcp`. The public server runs [`deploy/modal_app.py`](deploy/modal_app.py)
 on [Modal](https://modal.com) and sleeps when nobody calls it. Its index comes from
 `uv run czech-data-agent refresh --push` (`--hosted` rebuilds it on Modal instead). `uv run czech-data-agent publish`
-deploys a new version of the code. The Hugging Face dataset
+deploys a new version of the code, then the Cloudflare Worker in front of it
+([`deploy/cloudflare`](deploy/cloudflare)). The Worker answers the MCP handshake, the tool list
+and the landing page from a snapshot of the server's answers (`static.json`), so only tool calls
+wake the server. The Hugging Face dataset
 [`Hathoriel/czech-data-agent-index`](https://huggingface.co/datasets/Hathoriel/czech-data-agent-index)
 holds a prebuilt index for running your own copy.
 Each caller gets 60 catalog calls and 20 data calls per minute, and at most 4 downloads or
