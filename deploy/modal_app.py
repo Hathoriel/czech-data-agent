@@ -1,8 +1,9 @@
 """The public MCP server on Modal: `czech-data-agent publish` runs `modal deploy` on this file.
 
 The image installs the server from GitHub at CODE_REF and bakes in the embedding model.
-`refresh_data` runs every night: when data.gov.cz has published a newer catalog it rebuilds the
-index in its own container and stores it as a new version in the `czech-open-data-index` volume.
+The index is built on the maintainer's Mac every night (`refresh --push`, deploy/launchd) and
+uploaded as a new version to the `czech-open-data-index` volume; `refresh_data` does the same
+rebuild here, on demand only (`refresh --hosted`).
 Each server container copies the newest version to its disk when it starts, so callers never see
 half a rebuild; until the first refresh it uses the index baked in from the Hugging Face dataset
 at DATA_REF. Containers scale to zero when idle; one container serves every caller (the rate
@@ -83,7 +84,8 @@ app = modal.App("czech-open-data", image=image)
 # The usage log outlives the container (`czech-data-agent stats --hosted` reads it). One container
 # at most, so one writer per file.
 usage = modal.Volume.from_name("czech-open-data-usage", create_if_missing=True)
-# Index versions, one folder each, and CURRENT naming the newest. Only refresh_data writes here.
+# Index versions, one folder each, and CURRENT naming the newest. Written by refresh_data and
+# deploy/push_index.py.
 index_volume = modal.Volume.from_name("czech-open-data-index", create_if_missing=True)
 INDEX = Path("/index")
 VERSIONS_KEPT = 2  # the newest and the one before, for a container that started just before
@@ -110,7 +112,6 @@ def _published(folder: Path) -> str | None:
     memory=8192,  # the catalog dump is loaded into memory to be read with SPARQL
     timeout=4 * 3600,
     volumes={INDEX: index_volume},
-    schedule=modal.Cron("30 4 * * *", timezone="Europe/Prague"),  # data.gov.cz publishes overnight
 )
 def refresh_data(force: bool = False) -> str:
     """Rebuild the index if the catalog changed, and make it the server's current version."""

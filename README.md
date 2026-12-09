@@ -83,8 +83,9 @@ and return a `source.citation` for the answer.
 
 data.gov.cz republishes the dump daily. `uv run czech-data-agent refresh` checks its
 `Last-Modified` header and rebuilds only when it changed; embeddings are cached by text hash, so a
-daily rebuild embeds only new or edited entries (seconds to a few minutes). The public server
-runs it every night by itself; for your own copy, run it from cron, e.g.
+daily rebuild embeds only new or edited entries (seconds to a few minutes). The public server's
+index is rebuilt every morning on the maintainer's Mac and uploaded with `refresh --push`
+([`deploy/launchd`](deploy/launchd), `install.sh`); for your own copy, run it from cron, e.g.
 `15 6 * * * cd /path/to/czech-data-agent && uv run czech-data-agent refresh`. The `catalog_info`
 tool reports when the catalog was published and indexed. Each refresh also records what changed
 since the previous snapshot (the dump has no modification dates), profiles new datasets and
@@ -146,9 +147,8 @@ Claude Desktop (`claude_desktop_config.json`):
 
 `uv run czech-data-agent serve --http` serves the same tools as streamable HTTP on
 `http://127.0.0.1:8000/mcp`. The public server runs [`deploy/modal_app.py`](deploy/modal_app.py)
-on [Modal](https://modal.com) and sleeps when nobody calls it. Every night it checks
-data.gov.cz and, when there is a newer catalog, rebuilds its index by itself
-(`uv run czech-data-agent refresh --hosted` does it now). `uv run czech-data-agent publish`
+on [Modal](https://modal.com) and sleeps when nobody calls it. Its index comes from
+`uv run czech-data-agent refresh --push` (`--hosted` rebuilds it on Modal instead). `uv run czech-data-agent publish`
 deploys a new version of the code. The Hugging Face dataset
 [`Hathoriel/czech-data-agent-index`](https://huggingface.co/datasets/Hathoriel/czech-data-agent-index)
 holds a prebuilt index for running your own copy.
@@ -199,7 +199,7 @@ instead of a local one.
   with the value five years earlier and the same figures for its region and Czechia.
 - **Say what's new**: datasets added, removed or updated in the catalog, and new releases of
   series.
-- **Stay current**: the public server refreshes the catalog from data.gov.cz every night.
+- **Stay current**: the public server's catalog is refreshed from data.gov.cz every morning.
 - **Learn from use**: assistants report how each task went (`agent_feedback`), and
   `czech-data-agent stats` shows what they searched for, what failed and what they suggest.
 

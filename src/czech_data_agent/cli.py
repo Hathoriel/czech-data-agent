@@ -107,11 +107,13 @@ def index(model: str = typer.Option(DEFAULT_MODEL, help="Hugging Face embedding 
 @app.command()
 def refresh(
     force: bool = typer.Option(False, help="Rebuild even if the catalog is unchanged."),
-    hosted: bool = typer.Option(
-        False, help="Run it on the public server now instead of here (it also runs nightly)."
+    hosted: bool = typer.Option(False, help="Run it on the public server instead of here."),
+    push: bool = typer.Option(
+        False, help="Upload the rebuilt index to the public server (`modal token new`)."
     ),
 ):
-    """Rebuild everything if data.gov.cz has published a newer catalog. Safe to run from cron."""
+    """Rebuild everything if data.gov.cz has published a newer catalog. Safe to run from cron:
+    deploy/launchd runs `refresh --push` every night on the maintainer's Mac."""
     if hosted:
         import subprocess
 
@@ -126,6 +128,8 @@ def refresh(
     latest = published_at()
     if not force and current and current == latest:
         typer.echo(f"Catalog unchanged (published {current}).")
+        if push and not _pushed(paths):  # the last push failed
+            _push_index(paths)
         return
     typer.echo(f"Catalog published {latest} (had {current}); rebuilding …")
     ingest(skip_download=False)
@@ -136,6 +140,25 @@ def refresh(
     figures = svc.area_data(rebuild=True)
     typer.echo(f"Area figures: {len(figures['values'])} territories")
     profile(limit=0, workers=3, retry_errors=False, keep_cache=False)  # new datasets only
+    if push:
+        _push_index(paths)
+
+
+def _push_index(paths: Paths) -> None:
+    import subprocess
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    script = root / "deploy" / "push_index.py"
+    cmd = ["uvx", "--with", "modal", "python", str(script), str(paths.root)]
+    subprocess.run(cmd, cwd=root, check=True)
+    (paths.root / "pushed.txt").write_text(_read_info(paths).get("indexed_at", ""))
+
+
+def _pushed(paths: Paths) -> bool:
+    """Whether the public server has the index built here."""
+    marker = paths.root / "pushed.txt"
+    return marker.exists() and marker.read_text() == _read_info(paths).get("indexed_at", "")
 
 
 @app.command()
@@ -205,8 +228,8 @@ def publish(
         "Hathoriel/czech-data-agent-index", help="Hugging Face dataset for the prebuilt index."
     ),
 ) -> None:
-    """Deploy the public server on Modal (`modal token new`) with the given commit. The server
-    refreshes its own data every night, so this is needed only when the code changes."""
+    """Deploy the public server on Modal (`modal token new`) with the given commit. Its data
+    comes from `refresh --push`, so this is needed only when the code changes."""
     import os
     import subprocess
     from pathlib import Path
