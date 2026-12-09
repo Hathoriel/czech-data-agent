@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.hathoriel/czech-open-data",
+  "name": "io.github.Hathoriel/czech-open-data",
   "title": "Czech Open Data",
   "description": "Search ~30 000 Czech open datasets (data.gov.cz) and query their data with SQL.",
   "repository": {
