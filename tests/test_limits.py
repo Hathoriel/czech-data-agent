@@ -51,20 +51,12 @@ def test_free_tools_are_never_limited(client):
         assert not r.json()["result"]["isError"]
 
 
-def test_refused_calls_are_logged_and_not_charged(client, charges, usage_folder):
+def test_refused_calls_are_logged(client, usage_folder):
     for _ in range(3):
         _search(client)
-    assert len(charges) == 0  # no X-Actor-Request-ID here; check the logged outcome instead
     events = usage.read_events(usage_folder)
     assert [e["ok"] for e in events] == [True, True, False]
     assert events[0]["caller"] and events[0]["caller"] != "u1"  # hashed
-
-
-def test_refused_call_is_not_charged_on_apify(client, charges):
-    headers = {**HEADERS, "x-apify-user-id": "u9", "X-Actor-Request-ID": "r"}
-    for _ in range(3):
-        client.post("/mcp", headers=headers, json=_call("search_datasets", {"query": "x"}))
-    assert len(charges) == 2
 
 
 def test_stdio_has_no_caller_and_no_limit():

@@ -124,10 +124,10 @@ Claude Desktop (`claude_desktop_config.json`):
 
 `uv run czech-data-agent serve --http` serves the same tools as streamable HTTP on
 `http://127.0.0.1:8000/mcp`. The `Dockerfile` and `.actor/` package it as an
-[Apify](https://apify.com) Server Actor: a remote MCP server billed per tool call, with the
+[Apify](https://apify.com) Server Actor: a free remote MCP server, with the
 embedding model and index baked in ([ADR 0006](docs/adr/0006-apify-server-actor.md)).
 Each caller gets 60 catalog calls and 20 data calls per minute, and at most 4 downloads or
-queries run at once; refused calls are not charged (`CZECH_DATA_AGENT_RATE_*` to change).
+queries run at once (`CZECH_DATA_AGENT_RATE_*` to change).
 
 ### Ask the agent
 

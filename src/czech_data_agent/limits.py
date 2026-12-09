@@ -1,6 +1,6 @@
 """Rate limits for the hosted (HTTP) server; stdio, one local user, is never limited.
 
-Two limits, both answered with an MCP error (so the call is not charged) that says when to retry:
+Two limits, both answered with an MCP error that says when to retry:
 - per caller: a token bucket per tool class, `CZECH_DATA_AGENT_RATE_LOOKUP` catalog calls and
   `CZECH_DATA_AGENT_RATE_DATA` data calls (downloads, SQL) per minute;
 - per server: at most `CZECH_DATA_AGENT_MAX_DATA_JOBS` downloads or queries at once, so a few
@@ -128,7 +128,7 @@ async def rate_limit_middleware(ctx: Any, call_next: Any) -> Any:
     if wait:
         return _refusal(
             f"Rate limit: too many {tool} calls. Retry in {wait:.0f} s. "
-            "Limited calls are not charged."
+            "This keeps the free service usable for everyone."
         )
     if tool not in DATA_TOOLS:
         return await call_next(ctx)
@@ -137,7 +137,7 @@ async def rate_limit_middleware(ctx: Any, call_next: Any) -> Any:
     except TimeoutError:
         return _refusal(
             "The server is busy with other downloads and queries. Retry in about 30 s. "
-            "This call is not charged."
+            "Nothing was downloaded for this call."
         )
     try:
         return await call_next(ctx)

@@ -42,7 +42,6 @@ def test_feedback_is_recorded_and_free(client, usage_folder):
     }
     response = client.post("/mcp", headers=HEADERS, json=_call("agent_feedback", args))
     assert not response.json()["result"]["isError"]
-    assert "agent_feedback" not in hosting.EVENTS
     [event] = usage.read_events(usage_folder)
     assert event["kind"] == "feedback" and event["args"]["problems"] == "data končí 2021"
 
