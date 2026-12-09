@@ -1,10 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
-  <rect width="256" height="256" rx="48" fill="#11457E"/>
-  <rect x="48" y="60" width="160" height="136" rx="12" fill="#ffffff"/>
-  <path d="M60 60h136a12 12 0 0 1 12 12v24H48V72a12 12 0 0 1 12-12z" fill="#D7141A"/>
-  <g stroke="#11457E" stroke-width="6">
-    <line x1="48" y1="146" x2="208" y2="146"/>
-    <line x1="101" y1="96" x2="101" y2="196"/>
-    <line x1="155" y1="96" x2="155" y2="196"/>
+  <rect width="256" height="256" rx="56" fill="#11457E"/>
+  <g>
+    <rect x="44" y="47" width="168" height="22" rx="6" fill="#fff"/>
+    <rect x="44" y="75" width="168" height="22" rx="6" fill="#fff"/>
+    <rect x="44" y="103" width="168" height="22" rx="6" fill="#fff"/>
+    <rect x="44" y="131" width="168" height="22" rx="6" fill="#D7141A"/>
+    <rect x="44" y="159" width="168" height="22" rx="6" fill="#D7141A"/>
+    <rect x="44" y="187" width="168" height="22" rx="6" fill="#D7141A"/>
   </g>
+  <rect x="150" y="40" width="6" height="176" fill="#11457E"/>
+  <polygon points="20,30 132,128 20,226" fill="#11457E"/>
 </svg>
