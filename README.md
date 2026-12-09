@@ -93,7 +93,7 @@ Design decisions are recorded in [`docs/adr/`](docs/adr/) and the domain vocabul
 The server runs publicly, free, at
 
 ```
-https://lukas-kotol--czech-open-data.us-east.modal.run/mcp
+https://czech-open-data.hathoriel.workers.dev/mcp
 ```
 
 Add it as a remote MCP server (streamable HTTP): in Claude, *Settings → Connectors → Add custom
