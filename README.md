@@ -4,6 +4,8 @@
 
 An AI agent and MCP server for **Czech public open data**. Ask a question in plain Czech and get an answer computed from the national catalog's data ([data.gov.cz](https://data.gov.cz), ~30 000 datasets), with the source cited.
 
+![Claude Code answering “Jak stárne Kraj Vysočina ve srovnání s celou republikou?” with the public server](assets/demo.gif)
+
 > Status: all five roadmap steps have a first version: hybrid search, SQL over the data, an answering agent with a hosted MCP server, places with area reports, and catalog changes.
 
 ## Why
