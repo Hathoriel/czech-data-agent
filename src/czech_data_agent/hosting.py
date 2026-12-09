@@ -9,6 +9,7 @@ On Apify (see ADR 0006):
 
 from __future__ import annotations
 
+import html
 import logging
 import os
 import threading
@@ -16,7 +17,7 @@ import time
 from pathlib import Path
 
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import HTMLResponse, JSONResponse, Response
 
 log = logging.getLogger(__name__)
 
@@ -62,12 +63,45 @@ def http_app():
 
     app = mcp.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
 
-    async def ready(request: Request) -> JSONResponse:
-        # Apify's readiness probe (header x-apify-container-server-readiness-probe) and humans.
+    async def ready(request: Request) -> Response:
+        # Apify's readiness probe (header x-apify-container-server-readiness-probe) gets JSON,
+        # people get a page that says how to connect.
+        if _wants_html(request):
+            return _landing(request)
         return JSONResponse({"name": "czech-data-agent", "mcp": "/mcp"})
 
     app.add_route("/", ready, methods=["GET"])
-    return app
+    return _BrowserPage(app)
+
+
+def _wants_html(request: Request) -> bool:
+    return "text/html" in request.headers.get("accept", "")
+
+
+def _landing(request: Request) -> HTMLResponse:
+    page = (Path(__file__).parent / "static" / "index.html").read_text(encoding="utf-8")
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
+    url = os.environ.get("CZECH_DATA_AGENT_PUBLIC_URL") or f"{proto}://{host}/mcp"
+    return HTMLResponse(page.replace("MCP_URL", html.escape(url)))
+
+
+class _BrowserPage:
+    """A browser opening /mcp gets the landing page instead of an endless stream of pings,
+    which would also keep the server awake (and billed) for as long as the tab stays open."""
+
+    def __init__(self, app):
+        self.app = app
+
+    def __getattr__(self, name):
+        return getattr(self.app, name)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "GET":
+            request = Request(scope)
+            if request.url.path.rstrip("/") == "/mcp" and _wants_html(request):
+                return await _landing(request)(scope, receive, send)
+        await self.app(scope, receive, send)
 
 
 def start_cache_cleanup() -> None:

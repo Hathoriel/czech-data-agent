@@ -50,3 +50,22 @@ def test_prune_cache_drops_oldest_files_but_keeps_recent_ones(tmp_path):
     os.utime(old, (hour_ago, hour_ago))
     freed = hosting.prune_cache(tmp_path, max_bytes=500)
     assert freed == 1000 and not old.exists() and recent.exists()
+
+
+def test_a_browser_gets_a_page_not_a_stream_of_pings(client):
+    for path in ("/mcp", "/"):
+        response = client.get(path, headers={"Accept": "text/html,application/xhtml+xml"})
+        assert response.status_code == 200
+        assert "text/html" in response.headers["content-type"]
+        assert "claude mcp add --transport http czech-data http://testserver/mcp" in response.text
+
+
+def test_probes_and_clients_still_get_json(client):
+    assert client.get("/").json()["mcp"] == "/mcp"
+    response = client.post("/mcp", headers=HEADERS, json=_call("catalog_info", {}))
+    assert not response.json()["result"]["isError"]
+
+
+def test_the_page_shows_the_public_url_when_set(client, monkeypatch):
+    monkeypatch.setenv("CZECH_DATA_AGENT_PUBLIC_URL", "https://data.example/mcp")
+    assert "https://data.example/mcp" in client.get("/", headers={"Accept": "text/html"}).text

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czech Open Data MCP</title>
+<style>
+  :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#5f6368; --bg:#fafaf8; --card:#fff; --line:#e4e2dc; --accent:#11457e; }
+  @media (prefers-color-scheme: dark) { :root { --fg:#ececec; --muted:#a0a4a8; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7fb0ff; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--fg); background:var(--bg); }
+  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 72px; }
+  h1 { font-size: 2rem; line-height:1.2; margin:0 0 12px; }
+  h2 { font-size: 1.1rem; margin: 40px 0 12px; }
+  p { margin: 0 0 12px; }
+  .lead { color: var(--muted); font-size: 1.1rem; }
+  .url { display:flex; gap:8px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin: 20px 0 8px; }
+  .url code { flex:1; font-size: .95rem; overflow-wrap:anywhere; }
+  button { font:inherit; font-size:.9rem; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  button:hover { border-color: var(--accent); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow-x:auto; font-size:.9rem; }
+  ul { padding-left: 20px; } li { margin: 4px 0; }
+  .ask { display:grid; gap:8px; }
+  .ask div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+  .note { color: var(--muted); font-size: .9rem; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Czech Open Data MCP</h1>
+  <p class="lead">Your AI assistant gets first-hand access to ~30 000 Czech public datasets from
+  <a href="https://data.gov.cz">data.gov.cz</a>: it finds the right data, downloads it, computes
+  the answer with SQL and cites the source. Free.</p>
+
+  <div class="url"><code id="mcp">MCP_URL</code><button onclick="navigator.clipboard.writeText(document.getElementById('mcp').textContent);this.textContent='Copied'">Copy</button></div>
+  <p class="note">This address is for AI clients, not browsers.</p>
+
+  <h2>Connect</h2>
+  <ul>
+    <li><b>Claude</b> (web, desktop): Settings → Connectors → Add custom connector → paste the URL.</li>
+    <li><b>Claude Code</b>: <code>claude mcp add --transport http czech-data MCP_URL</code></li>
+    <li><b>ChatGPT, Cursor, VS Code</b>: add it as a remote (HTTP) MCP server.</li>
+  </ul>
+
+  <h2>Ask, for example</h2>
+  <div class="ask">
+    <div>Kolik obyvatel má Humpolec a jak se to změnilo za 5 let?</div>
+    <div>Ve kterém kraji bylo loni nejvíc dopravních nehod s chodci?</div>
+    <div>Jak stárne Kraj Vysočina ve srovnání s celou republikou?</div>
+    <div>Které nové datové sady vyšly tento týden?</div>
+  </div>
+
+  <h2>Tools</h2>
+  <p>search_datasets, get_dataset, search_members, list_publishers, preview_data, query_data
+  (DuckDB SQL), resolve_place, area_report, catalog_changes, catalog_info, agent_feedback.</p>
+
+  <p class="note">The first call after a quiet spell takes ~30 s while the server wakes up.
+  Each caller gets 60 catalog calls and 20 data calls per minute.
+  Source code: <a href="https://github.com/Hathoriel/czech-data-agent">github.com/Hathoriel/czech-data-agent</a>.
+  Data: Czech National Data Catalog, each dataset under its own terms.</p>
+</main>
+</body>
+</html>
