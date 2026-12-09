@@ -74,3 +74,9 @@ def test_slow_sources_stay_in_queryable_search(svc):
 
     svc.profiles.record(from_error(DS + "accidents", URL, "download took too long"))
     assert DS + "accidents" in [r.id for r in svc.search("nehody", 10, queryable_only=True)]
+
+
+def test_repeated_previews_do_not_grow_the_profile_file(svc, paths):
+    for _ in range(3):
+        svc.preview(URL)
+    assert len(paths.profiles.read_text().splitlines()) == 1

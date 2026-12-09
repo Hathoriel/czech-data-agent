@@ -107,6 +107,8 @@ class ProfileStore:
 
     def record(self, profile: DataProfile) -> None:
         with self._lock:
+            if self._all().get(profile.dataset) == profile:
+                return  # the same preview again: keep the file from growing on a busy server
             self._all()[profile.dataset] = profile
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as f:
