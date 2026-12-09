@@ -86,6 +86,8 @@ usage = modal.Volume.from_name("czech-open-data-usage", create_if_missing=True)
     scaledown_window=120,  # billed while idle too: sleep two minutes after the last call
     max_containers=1,
     volumes={"/usage": usage},
+    # PROXY_SECRET, shared with the Cloudflare Worker: CZECH_DATA_AGENT_PROXY_SECRET
+    secrets=[modal.Secret.from_name("czech-open-data-proxy")],
 )
 @modal.concurrent(max_inputs=32)
 @modal.asgi_app(label="czech-open-data")

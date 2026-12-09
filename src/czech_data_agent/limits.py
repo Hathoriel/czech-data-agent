@@ -106,6 +106,9 @@ def caller_id(ctx: Any) -> str | None:
     if not headers:
         return None
     raw = next((headers[h] for h in CALLER_HEADERS if headers.get(h)), None)
+    secret = os.environ.get("CZECH_DATA_AGENT_PROXY_SECRET")
+    if raw is None and secret and headers.get("x-proxy-secret") == secret:
+        raw = headers.get("x-client-ip")  # our own proxy (deploy/cloudflare) says who called
     if raw is None:
         forwarded = headers.get("x-forwarded-for", "")
         client = getattr(request, "client", None)

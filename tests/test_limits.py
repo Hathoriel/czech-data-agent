@@ -97,3 +97,26 @@ def test_the_refusal_never_says_retry_in_0_s(monkeypatch):
     monkeypatch.setattr(limits.Limiter, "check", lambda self, caller, tool: 0.2)
     result = asyncio.run(limits.rate_limit_middleware(Ctx(), None))
     assert "Retry in 1 s" in result["content"][0]["text"]
+
+
+def _ctx(headers: dict):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(request=SimpleNamespace(headers=headers, client=None))
+
+
+def test_our_proxy_names_the_caller_with_the_secret(monkeypatch):
+    from czech_data_agent.limits import caller_id
+
+    monkeypatch.setenv("CZECH_DATA_AGENT_PROXY_SECRET", "s3cret")
+    via_proxy = {"x-proxy-secret": "s3cret", "x-client-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9"}
+    direct = {"x-forwarded-for": "1.2.3.4"}
+    assert caller_id(_ctx(via_proxy)) == caller_id(_ctx(direct))
+
+
+def test_a_client_ip_without_the_secret_is_ignored(monkeypatch):
+    from czech_data_agent.limits import caller_id
+
+    monkeypatch.setenv("CZECH_DATA_AGENT_PROXY_SECRET", "s3cret")
+    forged = {"x-proxy-secret": "guess", "x-client-ip": "1.2.3.4", "x-forwarded-for": "9.9.9.9"}
+    assert caller_id(_ctx(forged)) == caller_id(_ctx({"x-forwarded-for": "9.9.9.9"}))
