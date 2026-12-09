@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import Icon, ToolAnnotations
 from pydantic import Field
 
 from .areas import AreaReport, report
@@ -18,8 +19,13 @@ from .service import CatalogService, DatasetDetail, EntrySummary, GroupDetail, P
 from .tables import DataError, Preview, QueryResult
 from .usage import usage_middleware
 
+ICON = "https://mcp.czech-open-data.workers.dev/icon.png"
+
 mcp = MCPServer(
     name="czech-data-agent",
+    title="Czech Open Data",
+    website_url="https://huggingface.co/spaces/Hathoriel/czech-open-data",
+    icons=[Icon(src=ICON, mime_type="image/png", sizes=["256x256"])],
     instructions=(
         "Search the Czech National Data Catalog (data.gov.cz, ~30 000 public open datasets). "
         "Use search_datasets with a description of the data you need. Results are single "
@@ -50,15 +56,28 @@ def service() -> CatalogService:
     return CatalogService()
 
 
+# Every tool but agent_feedback only reads. preview_data and query_data download from the
+# publishers' servers (open world); the others read the local catalog index.
+READ_ONLY = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+READ_ONLY_WEB = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+)
+# agent_feedback appends to the usage log and changes nothing else.
+FEEDBACK = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False
+)
+
 THEMES_HELP = ", ".join(f"{code} ({label})" for code, label in THEME_LABELS_CS.items())
 
 
-@mcp.tool()
+@mcp.tool(title="Search datasets", annotations=READ_ONLY)
 def search_datasets(
     query: Annotated[
         str, Field(description="What data you need, in your own words (Czech works best).")
     ],
-    limit: Annotated[int, Field(ge=1, le=50)] = 10,
+    limit: Annotated[int, Field(ge=1, le=50, description="How many results to return.")] = 10,
     publisher: Annotated[
         str | None, Field(description="Exact publisher name, as returned by list_publishers.")
     ] = None,
@@ -89,7 +108,7 @@ def search_datasets(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Dataset detail", annotations=READ_ONLY)
 def get_dataset(
     id: Annotated[str, Field(description="Dataset IRI, series IRI or family id from a search.")],
 ) -> GroupDetail | DatasetDetail:
@@ -100,11 +119,11 @@ def get_dataset(
     raise ToolError(f"Nothing with id {id} in the catalog snapshot.")
 
 
-@mcp.tool()
+@mcp.tool(title="Search series members", annotations=READ_ONLY)
 def search_members(
     id: Annotated[str, Field(description="Series IRI or family id.")],
     query: Annotated[str, Field(description="E.g. a place, year or period: 'Humpolec', '2016'.")],
-    limit: Annotated[int, Field(ge=1, le=50)] = 10,
+    limit: Annotated[int, Field(ge=1, le=50, description="How many members to return.")] = 10,
 ) -> list[MemberMatch]:
     """Find the members of a series or family that match a place, year or other detail."""
     found = service().search_members(id, query, limit)
@@ -113,7 +132,7 @@ def search_members(
     return found
 
 
-@mcp.tool()
+@mcp.tool(title="List publishers", annotations=READ_ONLY)
 def list_publishers(
     query: Annotated[
         str | None, Field(description="Case-insensitive substring, e.g. 'Brno' or 'kraj'.")
@@ -132,7 +151,7 @@ DISTRIBUTION = Annotated[
 ]
 
 
-@mcp.tool()
+@mcp.tool(title="Preview data", annotations=READ_ONLY_WEB)
 def preview_data(
     distribution: DISTRIBUTION,
     refresh: Annotated[
@@ -150,7 +169,7 @@ def preview_data(
         raise ToolError(f"Could not load the data: {e}") from e
 
 
-@mcp.tool()
+@mcp.tool(title="Query data with SQL", annotations=READ_ONLY_WEB)
 def query_data(
     distribution: DISTRIBUTION,
     sql: Annotated[
@@ -160,7 +179,9 @@ def query_data(
             'is also called data. Quote column names with spaces or diacritics: "počet balení".'
         ),
     ],
-    max_rows: Annotated[int, Field(ge=1, le=1000)] = 200,
+    max_rows: Annotated[
+        int, Field(ge=1, le=1000, description="The most rows to return; aggregate for more.")
+    ] = 200,
 ) -> QueryResult:
     """Run read-only DuckDB SQL on a distribution's tables and return the rows. Aggregate in SQL
     (GROUP BY, SUM, filters) instead of fetching raw rows. Downloads the data first if needed.
@@ -172,7 +193,7 @@ def query_data(
         raise ToolError(f"Query failed: {e}") from e
 
 
-@mcp.tool()
+@mcp.tool(title="Resolve a place", annotations=READ_ONLY)
 def resolve_place(
     name: Annotated[
         str,
@@ -182,7 +203,7 @@ def resolve_place(
         ),
     ],
     level: Annotated[Level | None, Field(description="Only this kind of place.")] = None,
-    limit: Annotated[int, Field(ge=1, le=50)] = 10,
+    limit: Annotated[int, Field(ge=1, le=50, description="How many places to return.")] = 10,
 ) -> dict:
     """Look up a Czech place and the codes data uses for it; filter tables on a code, not a
     name. Current ČSÚ tables (a territory name column such as 'Všechna území' next to a code
@@ -199,7 +220,7 @@ def resolve_place(
     return {"valid_from": places.valid_from, "places": found}
 
 
-@mcp.tool()
+@mcp.tool(title="Area report", annotations=READ_ONLY)
 def area_report(
     place: Annotated[
         str,
@@ -223,7 +244,7 @@ def area_report(
     return found
 
 
-@mcp.tool()
+@mcp.tool(title="Catalog changes", annotations=READ_ONLY)
 def catalog_changes(
     since: Annotated[str | None, Field(description="YYYY-MM-DD; default: the last 7 days.")] = None,
     query: Annotated[
@@ -234,7 +255,7 @@ def catalog_changes(
         list[Literal["added", "new_release", "updated", "removed"]] | None,
         Field(description="Only these kinds of change."),
     ] = None,
-    limit: Annotated[int, Field(ge=1, le=200)] = 50,
+    limit: Annotated[int, Field(ge=1, le=200, description="How many changes to return.")] = 50,
 ) -> dict:
     """What changed in the catalog: datasets added or removed, metadata or download links
     updated, and new releases of series (a month's data in a monthly series, collapsed to one
@@ -246,7 +267,7 @@ def catalog_changes(
     return found.model_dump(exclude_defaults=True)
 
 
-@mcp.tool()
+@mcp.tool(title="Report how a task went", annotations=FEEDBACK)
 def agent_feedback(
     task: Annotated[
         str, Field(description="What the user wanted, in one sentence (no personal data).")
@@ -281,7 +302,7 @@ def agent_feedback(
     return {"recorded": True}
 
 
-@mcp.tool()
+@mcp.tool(title="Catalog info", annotations=READ_ONLY)
 def catalog_info() -> dict:
     """How fresh the catalog snapshot is (when data.gov.cz published it, when it was indexed)
     and how many datasets and search entries it holds."""

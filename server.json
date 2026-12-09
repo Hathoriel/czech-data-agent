@@ -8,11 +8,20 @@
     "source": "github"
   },
   "websiteUrl": "https://huggingface.co/spaces/Hathoriel/czech-open-data",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "remotes": [
     {
       "type": "streamable-http",
       "url": "https://mcp.czech-open-data.workers.dev/mcp"
+    }
+  ],
+  "icons": [
+    {
+      "src": "https://mcp.czech-open-data.workers.dev/icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "256x256"
+      ]
     }
   ]
 }

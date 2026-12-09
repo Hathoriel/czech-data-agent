@@ -1,6 +1,6 @@
 [project]
 name = "czech-data-agent"
-version = "0.2.0"
+version = "0.2.1"
 description = "AI agent and MCP server over Czech public open data (data.gov.cz)"
 readme = "README.md"
 authors = [
