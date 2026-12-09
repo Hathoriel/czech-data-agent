@@ -1,5 +1,7 @@
 # Czech Data Agent
 
+[![Glama score](https://glama.ai/mcp/servers/Hathoriel/czech-data-agent/badges/score.svg)](https://glama.ai/mcp/servers/Hathoriel/czech-data-agent)
+
 An AI agent and MCP server for **Czech public open data**. Ask a question in plain Czech and get an answer computed from the national catalog's data ([data.gov.cz](https://data.gov.cz), ~30 000 datasets), with the source cited.
 
 > Status: all five roadmap steps have a first version: hybrid search, SQL over the data, an answering agent with a hosted MCP server, places with area reports, and catalog changes.
@@ -101,6 +103,10 @@ connector*; in Claude Code, `claude mcp add --transport http czech-data <url>`; 
 or VS Code as a remote/HTTP MCP server. The first call after a quiet spell takes ~30 s while the
 server starts. Each caller gets 60 catalog calls and 20 data calls per minute. Overview page:
 [huggingface.co/spaces/Hathoriel/czech-open-data](https://huggingface.co/spaces/Hathoriel/czech-open-data).
+
+The server is also listed on [Glama](https://glama.ai/mcp/servers/Hathoriel/czech-data-agent), where
+you can browse its tools, see its quality score and try it in the browser with the
+[MCP Inspector](https://glama.ai/mcp/inspector).
 
 ## Quick start
 
