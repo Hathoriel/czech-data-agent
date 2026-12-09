@@ -32,6 +32,9 @@ EVENTS = {
     "search_members": "catalog-lookup",
     "get_dataset": "catalog-lookup",
     "list_publishers": "catalog-lookup",
+    "resolve_place": "catalog-lookup",
+    "area_report": "catalog-lookup",
+    "catalog_changes": "catalog-lookup",
     "preview_data": "data-query",
     "query_data": "data-query",
 }
@@ -75,7 +78,10 @@ async def billing_middleware(ctx: Any, call_next: Any) -> Any:
     headers = getattr(ctx.request, "headers", None) or {}
     request_id = headers.get(REQUEST_ID_HEADER)
     if event and request_id and not _is_error(result):
-        await charge(event, request_id)  # before the response leaves: the ID expires after it
+        try:
+            await charge(event, request_id)  # before the response leaves: the ID expires after it
+        except Exception as e:  # the caller got their answer; a failed charge is ours to fix
+            log.warning("charge %s for %s failed: %s", event, request_id, e)
     return result
 
 

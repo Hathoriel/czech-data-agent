@@ -77,3 +77,22 @@ def test_prune_cache_drops_oldest_files_but_keeps_recent_ones(tmp_path):
     os.utime(old, (hour_ago, hour_ago))
     freed = hosting.prune_cache(tmp_path, max_bytes=500)
     assert freed == 1000 and not old.exists() and recent.exists()
+
+
+def test_new_lookup_tools_are_billed():
+    for tool in ("resolve_place", "area_report", "catalog_changes"):
+        assert hosting.EVENTS[tool] == "catalog-lookup"
+    assert "catalog_info" not in hosting.EVENTS and "agent_feedback" not in hosting.EVENTS
+
+
+def test_a_failed_charge_does_not_fail_the_call(client, monkeypatch):
+    monkeypatch.setenv("ACTOR_RUN_ID", "run1")
+    monkeypatch.setenv("APIFY_TOKEN", "secret")
+
+    async def broken(event, request_id):
+        raise ConnectionError("Apify API unreachable")
+
+    monkeypatch.setattr(hosting, "charge", broken)
+    headers = {**HEADERS, "X-Actor-Request-ID": "req-9"}
+    response = client.post("/mcp", headers=headers, json=_call("search_datasets", {"query": "x"}))
+    assert not response.json()["result"]["isError"]

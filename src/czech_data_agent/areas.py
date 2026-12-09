@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,6 +24,8 @@ from .places import Place, Places
 
 if TYPE_CHECKING:
     from .service import CatalogService
+
+log = logging.getLogger(__name__)
 
 CSU = "https://data.gov.cz/zdroj/datové-sady/00025593/"
 YEARS_KEPT = 11
@@ -119,8 +122,10 @@ def build(svc: CatalogService) -> dict:
         by_dataset[ind.dataset].append(ind)
     for dataset, inds in by_dataset.items():
         detail = svc.get(dataset)
-        url = next((d.url for d in detail.distributions if d.access == "table"), None)
+        dists = getattr(detail, "distributions", None) or []  # gone, or now a series
+        url = next((d.url for d in dists if d.access == "table"), None)
         if url is None:
+            log.warning("area figures: %s has no table in the catalog any more", dataset)
             continue
         first = inds[0]
         period, territory = _ident(first.period), _ident(first.territory)
@@ -140,7 +145,10 @@ def build(svc: CatalogService) -> dict:
         result = svc.query(url, sql, max_rows=10_000_000)
         series: dict[tuple[str, str], list] = defaultdict(list)
         for k, t, p, v in result.rows:
-            series[(t, k)].append([p, round(float(v), 2)])
+            try:
+                series[(t, k)].append([p, round(float(v), 2)])
+            except (TypeError, ValueError):
+                continue  # a footnote or "x" where a number should be
         for (t, k), points in series.items():
             values[t][k] = sorted(points)
         citation = result.source.citation if result.source else dataset
@@ -152,8 +160,10 @@ def build(svc: CatalogService) -> dict:
 
 
 def save(data: dict, path: Path) -> None:
-    with gzip.open(path, "wt", encoding="utf-8") as f:
+    tmp = path.with_name(path.name + ".tmp")  # readers never see half a file
+    with gzip.open(tmp, "wt", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+    tmp.replace(path)
 
 
 def load(path: Path) -> dict:

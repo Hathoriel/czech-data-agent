@@ -83,3 +83,14 @@ def test_since_excludes_older_changes(service):
 def test_no_history_yet(service):
     out = service.changes()
     assert out.history_starts is None and out.changes == []
+
+
+def test_since_must_be_a_date(service, monkeypatch):
+    import pytest
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    monkeypatch.setattr(server, "service", lambda: service)
+    for bad in ("yesterday", "2026-1-5", "12/1/2026"):
+        with pytest.raises(ToolError, match="YYYY-MM-DD"):
+            server.catalog_changes(since=bad)
+    assert server.catalog_changes(since=" 2026-12-01 ")["since"] == "2026-12-01"

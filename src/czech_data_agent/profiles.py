@@ -72,7 +72,7 @@ def from_error(dataset: str, url: str, error: str) -> DataProfile:
 
 # Errors that will not go away on their own; timeouts and dropped connections might.
 _PERMANENT = ("HTTP 404", "HTTP 410", "web page", "bot check", "over the download limit",
-              "no table found", "not a public internet address", "nodename nor servname")  # fmt: skip
+              "no table found", "not a public internet address", "cannot resolve")  # fmt: skip
 
 
 def is_dead(profile: DataProfile | None) -> bool:

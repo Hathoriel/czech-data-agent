@@ -61,3 +61,11 @@ def test_tool(monkeypatch, places, service):
     monkeypatch.setattr(server, "service", lambda: service)
     service._places, service._areas = places, DATA
     assert server.area_report("Humpolec").figures[0].value == 11487.0
+
+
+def test_build_skips_a_source_table_that_is_gone(service, caplog):
+    from czech_data_agent import areas
+
+    data = areas.build(service)  # the test catalog has none of ČSÚ's tables
+    assert data == {"indicators": [], "values": {}}
+    assert "no table in the catalog any more" in caplog.text

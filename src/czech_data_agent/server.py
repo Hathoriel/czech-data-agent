@@ -239,7 +239,11 @@ def catalog_changes(
     """What changed in the catalog: datasets added or removed, metadata or download links
     updated, and new releases of series (a month's data in a monthly series, collapsed to one
     line per series with a count). Changes are recorded from history_starts onwards."""
-    return service().changes(since, query, kinds, limit).model_dump(exclude_defaults=True)
+    try:
+        found = service().changes(since, query, kinds, limit)
+    except ValueError as e:
+        raise ToolError(f"since must be a date as YYYY-MM-DD, e.g. 2026-12-01 ({e})") from e
+    return found.model_dump(exclude_defaults=True)
 
 
 @mcp.tool()

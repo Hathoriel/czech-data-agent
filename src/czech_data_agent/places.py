@@ -158,12 +158,14 @@ class Places:
         return [p for _, p in scored[:limit]]
 
     def save(self, path: Path) -> None:
-        path.write_text(
+        tmp = path.with_name(path.name + ".tmp")  # readers never see half a file
+        tmp.write_text(
             json.dumps(
                 {"valid_from": self.valid_from, "places": [p.model_dump() for p in self.places]},
                 ensure_ascii=False,
             )
         )
+        tmp.replace(path)
 
     @classmethod
     def load(cls, path: Path) -> Places:

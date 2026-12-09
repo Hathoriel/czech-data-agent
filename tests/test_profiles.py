@@ -80,3 +80,29 @@ def test_repeated_previews_do_not_grow_the_profile_file(svc, paths):
     for _ in range(3):
         svc.preview(URL)
     assert len(paths.profiles.read_text().splitlines()) == 1
+
+
+def test_a_dead_secondary_distribution_does_not_hide_a_working_dataset(svc):
+    svc.preview(URL)
+    other = "https://example.test/stare-nehody.pdf"
+    svc._owners[other] = DS + "accidents"
+    svc._record_profile(other, None, "download failed: HTTP 404")
+    assert svc.profiles.get(DS + "accidents").error is None
+    assert DS + "accidents" in [r.id for r in svc.search("nehody", 10, queryable_only=True)]
+
+
+def test_queries_do_not_rewrite_a_current_profile(svc, paths):
+    for _ in range(3):
+        svc.query(URL, "SELECT count(*) FROM data")
+    assert len(paths.profiles.read_text().splitlines()) == 1
+
+
+def test_a_query_on_another_distribution_keeps_the_profile(svc, paths, server):
+    svc.preview(URL)
+    other = "https://example.test/nehody-2.csv"
+    server.files[other] = b"x\n1\n"
+    svc._urls[other] = other
+    svc._owners[other] = DS + "accidents"
+    svc.query(other, "SELECT 1")
+    assert svc.profiles.get(DS + "accidents").distribution == URL
+    assert len(paths.profiles.read_text().splitlines()) == 1

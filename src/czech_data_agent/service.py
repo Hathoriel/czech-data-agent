@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -201,6 +202,7 @@ class CatalogService:
         self.profiles = ProfileStore(paths.profiles)
         self._places: Places | None = None
         self._areas: dict | None = None
+        self._build_lock = threading.Lock()  # one cold build of places/areas, not one per call
         self.datasets: dict[str, Dataset] = load_snapshot(paths.snapshot)
         self.entries: dict[str, SearchEntry] = load_entries(paths.entries)
         self.dense = DenseIndex(paths.index, embedder or default_embedder(paths))
@@ -312,6 +314,12 @@ class CatalogService:
 
     def places(self, rebuild: bool = False) -> Places:
         """The place register; built from ČSÚ's territorial structure on first use."""
+        if self._places is not None and not rebuild:
+            return self._places
+        with self._build_lock:
+            return self._load_places(rebuild)
+
+    def _load_places(self, rebuild: bool) -> Places:
         if self._places is None or rebuild:
             if self.paths.places.exists() and not rebuild:
                 self._places = Places.load(self.paths.places)
@@ -338,6 +346,12 @@ class CatalogService:
 
     def area_data(self, rebuild: bool = False) -> dict:
         """Key figures of every place; extracted from ČSÚ tables on first use (minutes)."""
+        if self._areas is not None and not rebuild:
+            return self._areas
+        with self._build_lock:
+            return self._load_areas(rebuild)
+
+    def _load_areas(self, rebuild: bool) -> dict:
         from . import areas
 
         if self._areas is None or rebuild:
@@ -363,6 +377,8 @@ class CatalogService:
         log = ChangeLog(self.paths.changes)
         if since is None:
             since = (date.today() - timedelta(days=7)).isoformat()
+        else:
+            since = date.fromisoformat(since.strip()).isoformat()  # ValueError if not a date
         matches = None
         if query:
             wanted = set(tokenize(query))
@@ -421,7 +437,11 @@ class CatalogService:
             return
         if preview is not None:
             self.profiles.record(from_preview(dataset, preview))
-        elif error:
+            return
+        current = self.profiles.get(dataset)
+        if error and (current is None or current.error or current.distribution == url):
+            # A dead secondary distribution (a PDF, an old link) must not hide a dataset whose
+            # main table loads.
             self.profiles.record(from_error(dataset, url, error))
 
     def preview(self, ref: str, refresh: bool = False) -> Preview:
@@ -440,7 +460,11 @@ class CatalogService:
         result = self.tables.query(url, sql, max_rows)
         dataset = self._owners.get(url)
         current = self.profiles.get(dataset) if dataset else None
-        if current is None or current.error or current.profiled_at != result.fetched_at:
+        stale = current is not None and (
+            current.error
+            or (current.distribution == url and current.profiled_at != result.fetched_at)
+        )
+        if dataset and (current is None or stale):
             self._record_profile(url, self.tables.preview(url))
         result.source = self.source(url)
         return result

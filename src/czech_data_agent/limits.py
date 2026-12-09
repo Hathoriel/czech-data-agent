@@ -56,6 +56,7 @@ class Limiter:
         self.data_jobs = data_jobs
         self._jobs: asyncio.Semaphore | None = None
         self._buckets: dict[tuple[str, str], TokenBucket] = {}
+        self._pruned = 0.0
 
     @classmethod
     def from_env(cls) -> Limiter:
@@ -78,7 +79,8 @@ class Limiter:
             return 0.0
         kind = "data" if tool in DATA_TOOLS else "lookup"
         now = time.monotonic() if now is None else now
-        if len(self._buckets) > 50_000:  # forget idle callers
+        if len(self._buckets) > 10_000 and now - self._pruned > 60:  # forget idle callers
+            self._pruned = now  # at most once a minute: the scan is O(callers)
             self._buckets = {k: b for k, b in self._buckets.items() if now - b.updated < 600}
         bucket = self._buckets.get((caller, kind))
         if bucket is None:
