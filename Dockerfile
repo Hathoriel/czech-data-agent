@@ -7,6 +7,8 @@ ENV HF_HOME=/home/myuser/hf \
     CZECH_DATA_AGENT_DATA=/home/myuser/data \
     CZECH_DATA_AGENT_CACHE_GB=4 \
     CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S=240 \
+    CZECH_DATA_AGENT_MAX_DATA_JOBS=3 \
+    CZECH_DATA_AGENT_DUCKDB_MEMORY=800MB \
     TOKENIZERS_PARALLELISM=false
 
 # Dependencies pinned by uv.lock, but CPU-only PyTorch: the default Linux wheel pulls ~3 GB of

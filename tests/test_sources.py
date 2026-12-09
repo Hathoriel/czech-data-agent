@@ -173,7 +173,7 @@ def test_files_too_large_are_left_out_of_a_listing(tmp_path):
     store.limits = tables.Limits(max_download_bytes=1000)
     preview = store.preview(BASE)
     assert [t.source for t in preview.tables] == ["small.csv"]
-    assert "Too large to load: big-2020.zip" in preview.note
+    assert "Not loaded (too large or out of time): big-2020.zip" in preview.note
 
 
 def test_single_digits_tell_kinds_apart():
@@ -235,3 +235,18 @@ def test_http_redirects_to_private_addresses_are_refused(tmp_path):
     with pytest.raises(DataError, match="127.0.0.1"):
         TableStore(tmp_path / "c", client=client).preview("https://93.184.215.14/x.csv")
     assert seen == ["https://93.184.215.14/x.csv"]
+
+
+def test_a_listing_stops_downloading_when_out_of_time(tmp_path):
+    store, _ = store_for(
+        tmp_path,
+        {
+            BASE: listing("a.csv", "b.csv"),
+            BASE + "a.csv": b"x,y\n1,2\n",
+            BASE + "b.csv": b"x,y\n3,4\n",
+        },
+    )
+    store.limits = tables.Limits(listing_timeout_s=0)  # the first file always loads
+    preview = store.preview(BASE)
+    assert [t.source for t in preview.tables] == ["a.csv"]
+    assert "b.csv (out of time)" in preview.note

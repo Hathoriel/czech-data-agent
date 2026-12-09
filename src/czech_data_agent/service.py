@@ -181,7 +181,9 @@ def _limits_from_env() -> Limits:
     # Hosts with a request deadline (Apify: 5 min) shorten the download timeout so that
     # download + query still fit (ADR 0006).
     timeout = os.environ.get("CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S")
-    return Limits(download_timeout_s=float(timeout)) if timeout else Limits()
+    if not timeout:
+        return Limits()
+    return Limits(download_timeout_s=float(timeout), listing_timeout_s=float(timeout))
 
 
 class CatalogService:

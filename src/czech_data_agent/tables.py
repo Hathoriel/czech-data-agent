@@ -18,6 +18,7 @@ import gzip
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import shutil
 import socket
@@ -59,6 +60,7 @@ class Limits:
     max_tables: int = 200
     query_timeout_s: float = 30.0
     download_timeout_s: float = 300.0
+    listing_timeout_s: float = 300.0  # all the files of one folder listing together
     revalidate_after: timedelta = timedelta(hours=12)
 
 
@@ -106,6 +108,8 @@ class QueryResult(BaseModel):
     source: Source | None = None
 
 
+# Per connection; a hosted server runs CZECH_DATA_AGENT_MAX_DATA_JOBS of them at once.
+DUCKDB_MEMORY = os.environ.get("CZECH_DATA_AGENT_DUCKDB_MEMORY", "1GB")
 RETRIES = 2
 RETRY_WAIT_S = 3.0
 EXPORT_POLL_S = 5.0
@@ -480,7 +484,14 @@ def load_tables(
     tables: list[dict] = []
     skipped: list[str] = []
     taken: set[str] = set()
-    con = duckdb.connect(str(db))
+    con = duckdb.connect(
+        str(db),
+        config={
+            "memory_limit": DUCKDB_MEMORY,
+            "threads": 4,
+            "temp_directory": str(db.parent / "spill"),  # big CSVs spill instead of failing
+        },
+    )
     try:
         for path in sorted(files, key=lambda p: -p.stat().st_size):
             source = str(path.relative_to(raw))
@@ -666,7 +677,11 @@ class TableStore:
         loaded: list[str] = []
         left_out: list[str] = []
         used = 0
+        started = time.monotonic()
         for f in files:
+            if paths and time.monotonic() - started > self.limits.listing_timeout_s:
+                left_out.append(unquote(f[len(root) :].lstrip("/")) + " (out of time)")
+                continue
             rel = unquote(f[len(root) :].lstrip("/"))
             dest = raw / (rel.replace("/", "__") or "file")
             try:
@@ -692,7 +707,7 @@ class TableStore:
             f"each kind: {', '.join(loaded)}."
         )
         if left_out:
-            note += f" Too large to load: {', '.join(left_out)}."
+            note += f" Not loaded (too large or out of time): {', '.join(left_out)}."
         return paths, note
 
     def ensure(self, url: str, refresh: bool = False) -> Path:
@@ -770,7 +785,7 @@ class TableStore:
                 "autoload_known_extensions": False,
                 "autoinstall_known_extensions": False,
                 "lock_configuration": True,
-                "memory_limit": "2GB",
+                "memory_limit": DUCKDB_MEMORY,
                 "threads": 4,
             },
         )
