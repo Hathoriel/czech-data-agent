@@ -221,6 +221,25 @@ def area_report(
 
 
 @mcp.tool()
+def catalog_changes(
+    since: Annotated[str | None, Field(description="YYYY-MM-DD; default: the last 7 days.")] = None,
+    query: Annotated[
+        str | None,
+        Field(description="Only changes whose title or publisher has all these words."),
+    ] = None,
+    kinds: Annotated[
+        list[Literal["added", "new_release", "updated", "removed"]] | None,
+        Field(description="Only these kinds of change."),
+    ] = None,
+    limit: Annotated[int, Field(ge=1, le=200)] = 50,
+) -> dict:
+    """What changed in the catalog: datasets added or removed, metadata or download links
+    updated, and new releases of series (a month's data in a monthly series, collapsed to one
+    line per series with a count). Changes are recorded from history_starts onwards."""
+    return service().changes(since, query, kinds, limit).model_dump(exclude_defaults=True)
+
+
+@mcp.tool()
 def agent_feedback(
     task: Annotated[
         str, Field(description="What the user wanted, in one sentence (no personal data).")

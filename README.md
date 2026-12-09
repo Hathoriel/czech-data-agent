@@ -2,7 +2,7 @@
 
 An AI agent and MCP server for **Czech public open data**. Ask a question in plain Czech and get an answer computed from the national catalog's data ([data.gov.cz](https://data.gov.cz), ~30 000 datasets), with the source cited.
 
-> Status: **step 3 of 5**: hybrid search, SQL over the data, an answering agent, and a hosted MCP server on Apify.
+> Status: all five roadmap steps have a first version: hybrid search, SQL over the data, an answering agent with a hosted MCP server, places with area reports, and catalog changes.
 
 ## Why
 
@@ -31,7 +31,7 @@ Catalog Snapshot (30 788 datasets, 303 series)
         ▼
 weighted Reciprocal Rank Fusion (1 : 1 : 0.5)
         ▼
-MCP server: search_datasets · search_members · get_dataset · list_publishers · resolve_place · area_report · catalog_info
+MCP server: search_datasets · search_members · get_dataset · list_publishers · resolve_place · area_report · catalog_changes · catalog_info
         │
         ▼  on demand, for one distribution
 download (cached, ETag) → unzip safely → fix Czech CSV quirks → DuckDB tables
@@ -82,7 +82,9 @@ data.gov.cz republishes the dump daily. `uv run czech-data-agent refresh` checks
 `Last-Modified` header and rebuilds only when it changed; embeddings are cached by text hash, so a
 daily rebuild embeds only new or edited entries (seconds to a few minutes). Run it from cron, e.g.
 `15 6 * * * cd /path/to/czech-data-agent && uv run czech-data-agent refresh`. The `catalog_info`
-tool reports when the catalog was published and indexed.
+tool reports when the catalog was published and indexed. Each refresh also records what changed
+since the previous snapshot (the dump has no modification dates), profiles new datasets and
+rebuilds the place register and area figures.
 
 Design decisions are recorded in [`docs/adr/`](docs/adr/) and the domain vocabulary in [`GLOSSARY.md`](GLOSSARY.md).
 
@@ -152,6 +154,7 @@ instead of a local server.
 | `list_publishers(query?)` | Publishing authorities and how many datasets each publishes |
 | `resolve_place(name, level?)` | A municipality, ORP, district or region with its ČSÚ, NUTS/LAU and RÚIAN codes, also from inflected names ("v Brně") |
 | `area_report(place, level?)` | A place's key figures from ČSÚ (population, age structure, births, deaths, migration) with the value five years earlier, the region and Czechia; precomputed by `czech-data-agent areas` |
+| `catalog_changes(since?, query?, kinds?)` | What was added, removed or updated in the catalog, and new releases of series, from the daily snapshots `refresh` compares |
 | `preview_data(distribution, refresh?)` | Downloads a distribution (cached, ZIPs unpacked) and shows each table's rows, columns with types and sample rows |
 | `query_data(distribution, sql, max_rows?)` | Runs read-only DuckDB SQL over those tables; only URLs listed in the catalog are fetched |
 
@@ -161,7 +164,7 @@ instead of a local server.
 2. ✅ Data access: download distributions, clean, query with DuckDB, Data Profiles *(next: adapters for APIs and folder listings)*
 3. ✅ LangGraph agent (`ask`) + graded answer evaluation; HTTP transport and Apify Server Actor
 4. ✅ Place resolution (municipality codes) + area reports
-5. Change alerts
+5. ✅ Catalog changes (`catalog_changes`) *(next: alerts for a watched query)*
 
 ## Development
 

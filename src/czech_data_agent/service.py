@@ -74,6 +74,11 @@ class Paths:
         return self.root / "areas.json.gz"
 
     @property
+    def changes(self) -> Path:
+        """Catalog Changes between daily snapshots."""
+        return self.root / "changes.jsonl"
+
+    @property
     def info(self) -> Path:
         """When the snapshot was published and indexed, and how big it is."""
         return self.root / "snapshot-info.json"
@@ -333,6 +338,28 @@ class CatalogService:
                 self._areas = areas.build(self)
                 areas.save(self._areas, self.paths.areas)
         return self._areas
+
+    def changes(
+        self,
+        since: str | None = None,
+        query: str | None = None,
+        kinds: list[str] | None = None,
+        limit: int = 50,
+    ):
+        from datetime import date, timedelta
+
+        from .changes import ChangeLog, summarize
+        from .lexical import tokenize
+
+        log = ChangeLog(self.paths.changes)
+        if since is None:
+            since = (date.today() - timedelta(days=7)).isoformat()
+        matches = None
+        if query:
+            wanted = set(tokenize(query))
+            matches = lambda text: wanted <= set(tokenize(text))  # noqa: E731
+        titles = {e.id: e.title for e in self.entries.values() if e.kind != "dataset"}
+        return summarize(log.read(since), since, log.first_day(), titles, matches, kinds, limit)
 
     def profile_targets(self, retry_errors: bool = False) -> list[tuple[str, str]]:
         """(Search Entry id, distribution URL) for every queryable entry without a profile.

@@ -12,10 +12,12 @@ import typer
 from .catalog import (
     download_dump,
     extract_datasets,
+    load_snapshot,
     load_store,
     published_at,
     save_snapshot,
 )
+from .changes import ChangeLog, diff
 from .embeddings import DEFAULT_MODEL
 from .entries import build_entries, save_entries
 from .search import DenseIndex
@@ -28,6 +30,24 @@ app = typer.Typer(
 
 def _read_info(paths: Paths) -> dict:
     return json.loads(paths.info.read_text()) if paths.info.exists() else {}
+
+
+def _catalog_day(paths: Paths) -> str:
+    """The day the dump was published (YYYY-MM-DD), else today."""
+    from email.utils import parsedate_to_datetime
+
+    published = _read_info(paths).get("catalog_published_at")
+    try:
+        return parsedate_to_datetime(published).date().isoformat()
+    except (TypeError, ValueError):
+        return datetime.now(UTC).date().isoformat()
+
+
+def _count_kinds(changes) -> str:
+    from collections import Counter
+
+    counts = Counter(c.kind for c in changes)
+    return ", ".join(f"{n} {k}" for k, n in counts.most_common()) or "none"
 
 
 def _write_info(paths: Paths, **fields) -> None:
@@ -45,9 +65,17 @@ def ingest(
         _write_info(paths, catalog_published_at=download_dump(paths.dump))
     t = time.perf_counter()
     datasets = extract_datasets(load_store(paths.dump))
+    previous = load_snapshot(paths.snapshot) if paths.snapshot.exists() else None
     save_snapshot(datasets, paths.snapshot)
-    entries = build_entries({d.iri: d for d in datasets})
+    by_iri = {d.iri: d for d in datasets}
+    entries = build_entries(by_iri)
     save_entries(entries, paths.entries)
+    if previous is not None:
+        group_of = {m: e.id for e in entries for m in e.members}
+        day = _catalog_day(paths)
+        found = diff(previous, by_iri, day, group_of)
+        ChangeLog(paths.changes).append(found)
+        typer.echo(f"Changes since the previous snapshot: {_count_kinds(found)}")
     kinds = {k: sum(e.kind == k for e in entries) for k in ("dataset", "series", "family")}
     _write_info(paths, datasets=len(datasets), search_entries=len(entries), **kinds)
     typer.echo(
@@ -93,6 +121,7 @@ def refresh(force: bool = typer.Option(False, help="Rebuild even if the catalog 
     typer.echo(f"Places: {len(places.places)}, valid from {places.valid_from}")
     figures = svc.area_data(rebuild=True)
     typer.echo(f"Area figures: {len(figures['values'])} territories")
+    profile(limit=0, workers=3, retry_errors=False, keep_cache=False)  # new datasets only
 
 
 @app.command()
