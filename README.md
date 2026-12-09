@@ -1,6 +1,7 @@
 # Czech Data Agent
 
 [![Glama score](https://glama.ai/mcp/servers/Hathoriel/czech-data-agent/badges/score.svg)](https://glama.ai/mcp/servers/Hathoriel/czech-data-agent)
+[![mcptry](https://mcptry.com/badge/io.github.Hathoriel/czech-open-data)](https://mcptry.com/servers/io.github.Hathoriel/czech-open-data)
 
 An AI agent and MCP server for **Czech public open data**. Ask a question in plain Czech and get an answer computed from the national catalog's data ([data.gov.cz](https://data.gov.cz), ~30 000 datasets), with the source cited.
 
