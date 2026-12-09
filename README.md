@@ -88,6 +88,19 @@ rebuilds the place register and area figures.
 
 Design decisions are recorded in [`docs/adr/`](docs/adr/) and the domain vocabulary in [`GLOSSARY.md`](GLOSSARY.md).
 
+## Use it without installing anything
+
+The server runs publicly, free, at
+
+```
+https://lukas-kotol--czech-open-data.us-east.modal.run/mcp
+```
+
+Add it as a remote MCP server (streamable HTTP): in Claude, *Settings → Connectors → Add custom
+connector*; in Claude Code, `claude mcp add --transport http czech-data <url>`; in ChatGPT, Cursor
+or VS Code as a remote/HTTP MCP server. The first call after a quiet spell takes ~30 s while the
+server starts. Each caller gets 60 catalog calls and 20 data calls per minute.
+
 ## Quick start
 
 Requires [uv](https://docs.astral.sh/uv/).
@@ -120,10 +133,14 @@ Claude Desktop (`claude_desktop_config.json`):
 }
 ```
 
-### Over HTTP / on Apify
+### Over HTTP
 
 `uv run czech-data-agent serve --http` serves the same tools as streamable HTTP on
-`http://127.0.0.1:8000/mcp`. The `Dockerfile` and `.actor/` package it as an
+`http://127.0.0.1:8000/mcp`. `uv run czech-data-agent publish` deploys the public server: it
+uploads the built index to the Hugging Face dataset
+[`Hathoriel/czech-data-agent-index`](https://huggingface.co/datasets/Hathoriel/czech-data-agent-index)
+and deploys [`deploy/modal_app.py`](deploy/modal_app.py) on [Modal](https://modal.com) at the
+pushed commit (scales to zero when idle). The `Dockerfile` and `.actor/` also package it as an
 [Apify](https://apify.com) Server Actor: a free remote MCP server, with the
 embedding model and index baked in ([ADR 0006](docs/adr/0006-apify-server-actor.md)).
 Each caller gets 60 catalog calls and 20 data calls per minute, and at most 4 downloads or

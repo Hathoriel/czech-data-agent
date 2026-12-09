@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import math
 import os
 import time
 from typing import Any
@@ -127,7 +128,7 @@ async def rate_limit_middleware(ctx: Any, call_next: Any) -> Any:
     wait = lim.check(caller, tool)
     if wait:
         return _refusal(
-            f"Rate limit: too many {tool} calls. Retry in {wait:.0f} s. "
+            f"Rate limit: too many {tool} calls. Retry in {math.ceil(wait)} s. "
             "This keeps the free service usable for everyone."
         )
     if tool not in DATA_TOOLS:

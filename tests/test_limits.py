@@ -82,3 +82,18 @@ async def test_busy_server_turns_data_calls_away(tight):
 
     result = await limits.rate_limit_middleware(Ctx(), never)
     assert result["isError"] and "busy" in result["content"][0]["text"]
+
+
+def test_the_refusal_never_says_retry_in_0_s(monkeypatch):
+    import asyncio
+
+    from czech_data_agent import limits
+
+    class Ctx:
+        method = "tools/call"
+        params = {"name": "list_publishers"}
+
+    monkeypatch.setattr(limits, "caller_id", lambda ctx: "c1")
+    monkeypatch.setattr(limits.Limiter, "check", lambda self, caller, tool: 0.2)
+    result = asyncio.run(limits.rate_limit_middleware(Ctx(), None))
+    assert "Retry in 1 s" in result["content"][0]["text"]
