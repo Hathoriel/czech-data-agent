@@ -7,7 +7,14 @@ import pytest
 
 from czech_data_agent.access import archive_contents, classify
 from czech_data_agent.service import CatalogService
-from czech_data_agent.tables import DataError, Limits, TableStore, detect_encoding, table_name
+from czech_data_agent.tables import (
+    LOADER_VERSION,
+    DataError,
+    Limits,
+    TableStore,
+    detect_encoding,
+    table_name,
+)
 
 from .conftest import DS
 
@@ -214,6 +221,7 @@ def test_copies_loaded_by_older_code_are_loaded_again(store, server):
     server.files["https://x.test/a.csv"] = b"a\n1\n"
     store.preview("https://x.test/a.csv")
     meta = store._dir("https://x.test/a.csv") / "meta.json"
-    meta.write_text(meta.read_text().replace('"loader": 2', '"loader": 1'))
+    current = f'"loader": {LOADER_VERSION}'
+    meta.write_text(meta.read_text().replace(current, '"loader": 1'))
     store.preview("https://x.test/a.csv")
-    assert len(server.requests) == 2 and '"loader": 2' in meta.read_text()
+    assert len(server.requests) == 2 and current in meta.read_text()

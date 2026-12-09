@@ -29,10 +29,13 @@ from datetime import time as dtime
 from decimal import Decimal
 from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import unquote
 
 import duckdb
 import httpx
 from pydantic import BaseModel, Field
+
+from . import sources
 
 USER_AGENT = "czech-data-agent/0.2"
 TABLE_EXTENSIONS = {"csv", "tsv", "txt", "xlsx", "xls", "xlsm", "ods", "json"}
@@ -101,8 +104,30 @@ class QueryResult(BaseModel):
     source: Source | None = None
 
 
+RETRIES = 2
+RETRY_WAIT_S = 3.0
+EXPORT_POLL_S = 5.0
+EXPORT_WAIT_S = 60.0
+MAX_FOLDERS = 12
+MAX_FOLDER_DEPTH = 2
+
+
+def _common_folder(urls: list[str]) -> str:
+    """The deepest folder URL that contains all `urls` (os.path would mangle "https://")."""
+    common: list[str] = []
+    for segments in zip(*(u.rsplit("/", 1)[0].split("/") for u in urls), strict=False):
+        if any(seg != segments[0] for seg in segments):
+            break
+        common.append(segments[0])
+    return "/".join(common)
+
+
+class _Transient(Exception):
+    """A download error worth retrying: a dropped connection, a stall, a 5xx."""
+
+
 # Bump when loading changes what a table holds, so cached copies are loaded again.
-LOADER_VERSION = 2
+LOADER_VERSION = 3
 
 
 @dataclass
@@ -116,6 +141,7 @@ class _Meta:
     tables: list[dict] = field(default_factory=list)
     skipped_files: list[str] = field(default_factory=list)
     loader: int = 1
+    note: str | None = None  # how the data was reached, if not directly
 
 
 # ── values ──────────────────────────────────────────────────────────────────────────────────
@@ -231,6 +257,8 @@ def _load_csv(con: duckdb.DuckDBPyConnection, name: str, path: Path) -> str:
         delimiter = None
     if not delimiter or delimiter == "(empty)":
         delimiter = _guess_delimiter(path)
+    if (header := _header_delimiter(path)) and header != delimiter:
+        delimiter = header
     # Sniff types from every row: from a sample, a column of whole numbers whose decimals start
     # later is typed BIGINT, and DuckDB then rounds "8.85" to 9 without an error.
     options = [f"delim={_q(delimiter)}", "sample_size=-1"]
@@ -248,8 +276,53 @@ def _load_csv(con: duckdb.DuckDBPyConnection, name: str, path: Path) -> str:
             return how + note
         except duckdb.Error as e:
             error = str(e).splitlines()[0]
+    # Last resort: DuckDB's sniffer gives up on some exports (long quoted texts with line
+    # breaks, mixed CRLF/LF) that Python's csv module reads fine. Rewrite them regularly.
+    clean = path.with_name(path.name + ".clean.csv")
+    try:
+        if _rewrite_csv(path, clean, delimiter):
+            read = f"read_csv({_q(str(clean))}, delim=',', quote='\"', escape='\"', header=true"
+            for extra, note in ((", sample_size=-1", ""), (", all_varchar=true", ", as text")):
+                try:
+                    con.execute(f"CREATE OR REPLACE TABLE {name} AS SELECT * FROM {read}{extra})")
+                    return how + ", rewritten by Python's csv reader (irregular quoting)" + note
+                except duckdb.Error as e:
+                    error = str(e).splitlines()[0]
+    finally:
+        clean.unlink(missing_ok=True)
     con.execute(f"DROP TABLE IF EXISTS {name}")
     raise DataError(f"not a readable CSV: {error}")
+
+
+def _rewrite_csv(path: Path, dest: Path, delimiter: str) -> bool:
+    """Copy a CSV through Python's csv module: every field quoted, rows padded to the header.
+    False if it has no header or fewer than two columns."""
+    csv.field_size_limit(1 << 27)
+    with path.open(encoding="utf-8-sig", errors="replace", newline="") as src:
+        reader = csv.reader(src, delimiter=delimiter)
+        header = next(reader, None)
+        if not header or len(header) < 2:
+            return False
+        width = len(header)
+        with dest.open("w", encoding="utf-8", newline="") as out:
+            writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\n")
+            writer.writerow(header)
+            for row in reader:
+                if row:
+                    writer.writerow((row + [""] * width)[:width])
+    return True
+
+
+def _header_delimiter(path: Path) -> str | None:
+    """The delimiter the header line clearly uses, if it does. Sniffers read the data rows,
+    and long quoted prose there fools them (DuckDB picked "|" for a comma-separated export)."""
+    with path.open(encoding="utf-8", errors="replace") as f:
+        header = f.readline(1 << 16).lstrip("\ufeff")
+    counts = {d: header.count(d) for d in ";,\t|"}
+    best = max(counts, key=lambda d: counts[d])
+    if counts[best] >= 2 and sorted(counts.values())[-2] < counts[best] / 2:
+        return best
+    return None
 
 
 def _guess_delimiter(path: Path) -> str:
@@ -467,11 +540,23 @@ class TableStore:
             headers["If-None-Match"] = meta.etag
         if meta and meta.last_modified:
             headers["If-Modified-Since"] = meta.last_modified
+        for attempt in range(RETRIES + 1):
+            try:
+                return self._download_once(url, dest, headers)
+            except _Transient as e:
+                if attempt == RETRIES:
+                    raise DataError(str(e)) from e
+                time.sleep(RETRY_WAIT_S * (attempt + 1))
+        raise AssertionError("unreachable")
+
+    def _download_once(self, url: str, dest: Path, headers: dict) -> httpx.Headers | None:
         started = time.monotonic()
         try:
             with self._http().stream("GET", url, headers=headers) as r:
                 if r.status_code == 304:
                     return None
+                if r.status_code in {429, 500, 502, 503, 504}:
+                    raise _Transient(f"download failed: HTTP {r.status_code}")
                 if r.status_code >= 400:
                     raise DataError(f"download failed: HTTP {r.status_code}")
                 declared = int(r.headers.get("content-length") or 0)
@@ -487,8 +572,107 @@ class TableStore:
                             raise DataError("download took too long")
                         f.write(chunk)
                 return r.headers
+        except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError) as e:
+            # Dropped connections and stalls are common on public servers; try again.
+            raise _Transient(f"download failed: {type(e).__name__}: {e}") from e
         except httpx.HTTPError as e:
             raise DataError(f"download failed: {type(e).__name__}: {e}") from e
+
+    def _resolve(self, url: str, path: Path, raw: Path) -> tuple[list[Path], str | None]:
+        """Turn what was downloaded into data files: follow a page's redirect, wait for an
+        export being generated, or fetch the files of a folder listing (see sources.py)."""
+        note = None
+        for _ in range(3):
+            waited = 0.0
+            while sources.export_pending(path) and waited < EXPORT_WAIT_S:
+                time.sleep(EXPORT_POLL_S)
+                waited += EXPORT_POLL_S
+                self._download(url, path, None)
+            if sources.export_pending(path):
+                raise DataError(
+                    "the publisher's portal is still generating this export; try again in a few "
+                    "minutes"
+                )
+            if _sniff_kind(path) != "html" or path.stat().st_size > 2 << 20:
+                return [path], note
+            page = sources.read_text(path)
+            if target := sources.meta_refresh(page, url):
+                url = target
+                path.unlink()
+                self._download(url, path, None)
+                note = f"The listed URL redirects to {url}."
+                continue
+            if listing := sources.parse_listing(page, url):
+                return self._fetch_listing(listing, raw, path)
+            if sources.is_bot_wall(page):
+                raise DataError(
+                    "the publisher's server blocks automated downloads (a bot check); the data "
+                    "can only be fetched in a browser, from the dataset's catalog_url"
+                )
+            return [path], note
+        return [path], note
+
+    def _fetch_listing(
+        self, listing: sources.Listing, raw: Path, page: Path
+    ) -> tuple[list[Path], str | None]:
+        """Download the newest file of each kind, looking into subfolders (two levels deep)
+        when the folder itself has too few."""
+        page.unlink()
+        files, total = list(listing.files), listing.total_files
+        queue = [(folder, 1) for folder in listing.folders]
+        visited = 0
+        while queue and len(files) < sources.MAX_FILE_GROUPS and visited < MAX_FOLDERS:
+            folder, depth = queue.pop(0)
+            visited += 1
+            tmp = raw / f".listing{visited}.html"
+            try:
+                self._download(folder, tmp, None)
+                sub = sources.parse_listing(sources.read_text(tmp), folder)
+            except DataError:
+                sub = None
+            finally:
+                tmp.unlink(missing_ok=True)
+            if sub is None:
+                continue
+            files += sub.files[: sources.MAX_FILE_GROUPS - len(files)]
+            total += sub.total_files
+            if depth < MAX_FOLDER_DEPTH:
+                queue += [(f, depth + 1) for f in sub.folders]
+        if not files:
+            raise DataError("the URL is a folder listing with no data files in it")
+        root = _common_folder(files)
+        paths: list[Path] = []
+        loaded: list[str] = []
+        left_out: list[str] = []
+        used = 0
+        for f in files:
+            rel = unquote(f[len(root) :].lstrip("/"))
+            dest = raw / (rel.replace("/", "__") or "file")
+            try:
+                self._download(f, dest, None)
+            except DataError as e:
+                dest.unlink(missing_ok=True)
+                if "limit" not in str(e):
+                    raise
+                left_out.append(rel)  # one huge archive should not hide the rest
+                continue
+            used += dest.stat().st_size
+            if used > self.limits.max_download_bytes:
+                raise DataError("the folder's files are over the download limit together")
+            paths.append(dest)
+            loaded.append(rel)
+        if not paths:
+            raise DataError(
+                f"the URL is a folder listing whose files are all over the download limit "
+                f"({', '.join(left_out[:5])})"
+            )
+        note = (
+            f"The URL is a folder listing with {total} data files; loaded the newest file of "
+            f"each kind: {', '.join(loaded)}."
+        )
+        if left_out:
+            note += f" Too large to load: {', '.join(left_out)}."
+        return paths, note
 
     def ensure(self, url: str, refresh: bool = False) -> Path:
         """Folder with `tables.duckdb` for `url`, downloading and loading it if needed."""
@@ -525,8 +709,9 @@ class TableStore:
                 if m := re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', cd):
                     better = raw / PurePosixPath(m.group(1)).name
                     downloaded = downloaded.rename(better)
-                size = downloaded.stat().st_size
-                files = _unpack(downloaded, raw, self.limits)
+                found, source_note = self._resolve(url, downloaded, raw)
+                size = sum(f.stat().st_size for f in found)
+                files = [f for path in found for f in _unpack(path, raw, self.limits)]
                 tables, skipped = load_tables(files, tmp / "tables.duckdb", raw, self.limits)
                 if not tables:
                     if len(skipped) == 1 and skipped[0].endswith("(web page)"):
@@ -546,6 +731,7 @@ class TableStore:
                     tables=tables,
                     skipped_files=skipped,
                     loader=LOADER_VERSION,
+                    note=source_note,
                 )
                 (tmp / "meta.json").write_text(json.dumps(new.__dict__, ensure_ascii=False))
                 shutil.rmtree(folder, ignore_errors=True)
@@ -597,7 +783,8 @@ class TableStore:
                 )
         finally:
             con.close()
-        note = "Query the single table as `data`." if len(tables) == 1 else None
+        notes = [meta.note, "Query the single table as `data`." if len(tables) == 1 else None]
+        note = " ".join(n for n in notes if n) or None
         return Preview(
             url=url,
             fetched_at=meta.fetched_at,
