@@ -69,3 +69,9 @@ def test_probes_and_clients_still_get_json(client):
 def test_the_page_shows_the_public_url_when_set(client, monkeypatch):
     monkeypatch.setenv("CZECH_DATA_AGENT_PUBLIC_URL", "https://data.example/mcp")
     assert "https://data.example/mcp" in client.get("/", headers={"Accept": "text/html"}).text
+
+
+def test_the_bare_address_works_as_the_mcp_endpoint(client):
+    response = client.post("/", headers=HEADERS, json=_call("catalog_info", {}))
+    assert response.status_code == 200
+    assert not response.json()["result"]["isError"]
