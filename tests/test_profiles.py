@@ -58,3 +58,19 @@ def test_profile_targets_skip_profiled_entries(svc):
     assert targets[DS + "accidents"] == URL
     svc.preview(URL)
     assert DS + "accidents" not in dict(svc.profile_targets())
+
+
+def test_queryable_search_leaves_out_sources_that_are_gone(svc, server):
+    server.files.clear()
+    with pytest.raises(DataError):
+        svc.preview(URL)  # 404: remembered
+    ids = [r.id for r in svc.search("nehody", 10, queryable_only=True)]
+    assert DS + "accidents" not in ids
+    assert DS + "accidents" in [r.id for r in svc.search("nehody", 10)]  # still findable
+
+
+def test_slow_sources_stay_in_queryable_search(svc):
+    from czech_data_agent.profiles import from_error
+
+    svc.profiles.record(from_error(DS + "accidents", URL, "download took too long"))
+    assert DS + "accidents" in [r.id for r in svc.search("nehody", 10, queryable_only=True)]

@@ -70,6 +70,16 @@ def from_error(dataset: str, url: str, error: str) -> DataProfile:
     )
 
 
+# Errors that will not go away on their own; timeouts and dropped connections might.
+_PERMANENT = ("HTTP 404", "HTTP 410", "web page", "bot check", "over the download limit",
+              "no table found", "not a public internet address", "nodename nor servname")  # fmt: skip
+
+
+def is_dead(profile: DataProfile | None) -> bool:
+    """True when the last attempt to load the data failed for a lasting reason."""
+    return bool(profile and profile.error and any(p in profile.error for p in _PERMANENT))
+
+
 class ProfileStore:
     def __init__(self, path: Path) -> None:
         self.path = path

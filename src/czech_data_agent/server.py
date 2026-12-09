@@ -72,7 +72,10 @@ def search_datasets(
     ] = None,
     queryable_only: Annotated[
         bool,
-        Field(description="Only datasets with a table or archive that query_data can load."),
+        Field(
+            description="Only datasets with a table or archive that query_data can load, "
+            "leaving out those whose source is known to be gone (404, a web page, a bot check)."
+        ),
     ] = False,
 ) -> list[EntrySummary]:
     """Find Czech public datasets by meaning and by exact words (names, places, codes).

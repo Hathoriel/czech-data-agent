@@ -18,7 +18,7 @@ from .entries import load_entries
 from .models import Dataset, Distribution, SearchEntry
 from .places import COLUMNS as PLACE_COLUMNS
 from .places import STRUCTURE_DATASET, Places
-from .profiles import DataProfile, ProfileStore, from_error, from_preview
+from .profiles import DataProfile, ProfileStore, from_error, from_preview, is_dead
 from .search import DenseIndex, Filters, HybridSearcher, MemberMatch, Mode
 from .tables import DataError, Limits, Preview, QueryResult, Source, TableStore
 
@@ -217,13 +217,19 @@ class CatalogService:
             publisher=publisher, theme=theme, format=format, queryable_only=queryable_only
         )
         results = []
-        for hit in self.searcher.search(query, limit, filters, mode):
+        # queryable_only promises data that loads: drop sources known to be gone, so ask the
+        # index for extra hits to still fill the limit.
+        wanted = limit * 2 if queryable_only else limit
+        for hit in self.searcher.search(query, wanted, filters, mode):
+            profile = self.profile_of(hit.entry_id)
+            if queryable_only and is_dead(profile):
+                continue
             summary = summarize(self.entries[hit.entry_id])
             summary.score = hit.score
             summary.matching_members = hit.matching_members
-            summary.data_profile = self.profile_of(hit.entry_id)
+            summary.data_profile = profile
             results.append(summary)
-        return results
+        return results[:limit]
 
     def get(self, id: str, max_members: int = 50) -> GroupDetail | DatasetDetail | None:
         entry = self.entries.get(id)
