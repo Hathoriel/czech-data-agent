@@ -63,7 +63,7 @@ image = (
             "TOKENIZERS_PARALLELISM": "false",
             "CZECH_DATA_AGENT_USAGE_DIR": "/usage",
             # deploy/cloudflare forwards this address to the Modal URL
-            "CZECH_DATA_AGENT_PUBLIC_URL": "https://czech-open-data.hathoriel.workers.dev/mcp",
+            "CZECH_DATA_AGENT_PUBLIC_URL": "https://mcp.czech-open-data.workers.dev/mcp",
         }
     )
     .pip_install(torch, index_url="https://download.pytorch.org/whl/cpu")
