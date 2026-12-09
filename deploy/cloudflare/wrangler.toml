@@ -5,3 +5,7 @@ workers_dev = true
 
 [observability]
 enabled = true
+
+[vars]
+# Token from the Glama claim panel; served at /.well-known/glama.json when set.
+GLAMA_CLAIM = ""

@@ -107,6 +107,15 @@ export default {
         headers: { "Content-Type": "image/png", "Cache-Control": "public, max-age=86400" },
       });
     }
+    if (url.pathname === "/.well-known/glama.json" && env.GLAMA_CLAIM) {
+      // Glama's connector ownership proof: the token from the Glama claim panel.
+      return Response.json({ $schema: "https://glama.ai/mcp/schemas/connector.json", claim: env.GLAMA_CLAIM });
+    }
+    if (url.pathname.startsWith("/.well-known/")) {
+      // OAuth discovery (oauth-protected-resource, oauth-authorization-server) and other probes:
+      // the server needs no login, so answer here without waking Modal.
+      return new Response("Not Found", { status: 404 });
+    }
     const headers = new Headers(request.headers);
     // Modal's proxy replaces X-Forwarded-For with this Worker's address, so the caller's IP
     // travels in X-Client-IP, trusted by the server only with the shared secret.
