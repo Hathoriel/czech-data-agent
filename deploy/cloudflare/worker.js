@@ -112,19 +112,46 @@ function page(request, url) {
   return Response.json(STATIC.health);
 }
 
-// The answer to a handshake or list request, as the stateless server gives it, or null to
-// forward the message to Modal (tool calls, batches, cursors, unknown protocol versions).
+// MCP methods whose answer depends on the server, so they go to Modal unless static.json has
+// it. Any other method is not MCP (crawlers send server/discover, subscriptions/listen, ...):
+// the server would only say "Method not found", so the Worker says it without waking Modal.
+const MCP_METHODS = new Set([
+  "initialize", "ping", "tools/list", "tools/call", "resources/list", "resources/templates/list",
+  "resources/read", "resources/subscribe", "resources/unsubscribe", "prompts/list", "prompts/get",
+  "completion/complete", "logging/setLevel",
+]);
+
+// What the server says to a client that will not take JSON (the server answers in JSON only).
+const NOT_ACCEPTABLE = {
+  jsonrpc: "2.0",
+  id: null,
+  error: { code: -32600, message: "Not Acceptable: Client must accept application/json" },
+};
+
+// Whether the Accept header allows a JSON answer; no header, */* and application/* do.
+function acceptsJson(request) {
+  const accept = request.headers.get("Accept");
+  if (!accept) return true;
+  return /application\/json|\*\/\*|application\/\*/.test(accept);
+}
+
+// The answer to a handshake, list or non-MCP request, as the stateless server gives it, or
+// null to forward the message to Modal (tool calls, batches, cursors, unknown protocol versions).
 function staticAnswer(request, message) {
   if (!message || typeof message !== "object" || Array.isArray(message)) return null;
   if (message.jsonrpc !== "2.0" || typeof message.method !== "string") return null;
   if (!(request.headers.get("Content-Type") || "").includes("application/json")) return null;
-  if (!(request.headers.get("Accept") || "").includes("application/json")) return null;
+  if (!acceptsJson(request)) return Response.json(NOT_ACCEPTABLE, { status: 406 });
   const version = request.headers.get("mcp-protocol-version");
   if (version && !STATIC.protocol_versions.includes(version)) return null;
 
   if (!("id" in message)) {
     // A notification (initialized, cancelled): a stateless server only acknowledges it.
     return message.method.startsWith("notifications/") ? new Response(null, { status: 202 }) : null;
+  }
+  if (!MCP_METHODS.has(message.method)) {
+    const error = { code: -32601, message: "Method not found", data: message.method };
+    return Response.json({ jsonrpc: "2.0", id: message.id, error });
   }
   let result = null;
   if (message.method === "initialize") {
@@ -152,6 +179,10 @@ function localResponse(request, url, env, body) {
   if (request.method === "POST") {
     return body === null ? null : staticAnswer(request, body);
   }
+  if (request.method === "OPTIONS") {
+    // CORS preflight: the server allows no cross-origin browser calls and says so with 405.
+    return Response.json({ detail: "Method Not Allowed" }, { status: 405, headers: { Allow: "GET, POST, DELETE" } });
+  }
   if (["GET", "HEAD"].includes(request.method) && (url.pathname === "/" || isMcpPath(url.pathname))) {
     return page(request, url);
   }
@@ -178,6 +209,10 @@ function localResponse(request, url, env, body) {
   if (url.pathname.startsWith("/.well-known/")) {
     // OAuth discovery (oauth-protected-resource, oauth-authorization-server) and other probes:
     // the server needs no login, so answer here without waking Modal.
+    return new Response("Not Found", { status: 404 });
+  }
+  if (["GET", "HEAD"].includes(request.method)) {
+    // sitemap.xml, ads.txt, feeds, ...: the server has no other pages.
     return new Response("Not Found", { status: 404 });
   }
   return null;
