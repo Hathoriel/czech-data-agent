@@ -45,8 +45,9 @@ def _download_data() -> None:
     snapshot_download(DATASET, repo_type="dataset", revision=DATA_REF, local_dir="/data")
 
 
-requirements = _requirements()
-torch = next(r for r in requirements if r.startswith("torch==")).split(";")[0].strip()
+# The module is imported again inside the container, where there is no uv.lock to read.
+requirements = _requirements() if modal.is_local() else ["torch"]
+torch = next(r for r in requirements if r.startswith("torch")).split(";")[0].strip()
 image = (
     modal.Image.debian_slim(python_version="3.12")
     .apt_install("git")
@@ -63,7 +64,7 @@ image = (
         }
     )
     .pip_install(torch, index_url="https://download.pytorch.org/whl/cpu")
-    .pip_install(*[r for r in requirements if not r.startswith("torch==")])
+    .pip_install(*[r for r in requirements if not r.startswith("torch")])
     .run_function(_download_model)
     .pip_install(f"git+{REPO}@{CODE_REF}", extra_options="--no-deps")
     .run_function(_download_data)
