@@ -99,7 +99,8 @@ https://lukas-kotol--czech-open-data.us-east.modal.run/mcp
 Add it as a remote MCP server (streamable HTTP): in Claude, *Settings → Connectors → Add custom
 connector*; in Claude Code, `claude mcp add --transport http czech-data <url>`; in ChatGPT, Cursor
 or VS Code as a remote/HTTP MCP server. The first call after a quiet spell takes ~30 s while the
-server starts. Each caller gets 60 catalog calls and 20 data calls per minute.
+server starts. Each caller gets 60 catalog calls and 20 data calls per minute. Overview page:
+[huggingface.co/spaces/Hathoriel/czech-open-data](https://huggingface.co/spaces/Hathoriel/czech-open-data).
 
 ## Quick start
 
