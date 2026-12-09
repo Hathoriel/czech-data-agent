@@ -93,7 +93,9 @@ class _BrowserPage:
         if scope["type"] == "http" and scope["method"] == "GET":
             request = Request(scope)
             if request.url.path.rstrip("/") == "/mcp":
-                if _wants_html(request):
+                # MCP clients open their event stream with text/event-stream; anything else is
+                # a browser or a link-preview crawler (LinkedIn sends */*), which gets the page.
+                if "text/event-stream" not in request.headers.get("accept", ""):
                     return await _landing(request)(scope, receive, send)
                 # Tools answer within their POST, so a standing event stream would carry
                 # nothing but pings and keep the server awake; the spec allows declining it.

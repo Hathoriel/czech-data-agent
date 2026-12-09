@@ -60,6 +60,13 @@ def test_a_browser_gets_a_page_not_a_stream_of_pings(client):
         assert "claude mcp add --transport http czech-data http://testserver/mcp" in response.text
 
 
+def test_link_previews_get_the_page_with_the_card(client):
+    # LinkedIn's crawler asks with Accept: */*; a 405 there means no preview.
+    response = client.get("/mcp", headers={"Accept": "*/*", "User-Agent": "LinkedInBot/1.0"})
+    assert response.status_code == 200
+    assert 'property="og:image"' in response.text
+
+
 def test_probes_and_clients_still_get_json(client):
     assert client.get("/").json()["mcp"] == "/mcp"
     response = client.post("/mcp", headers=HEADERS, json=_call("catalog_info", {}))
