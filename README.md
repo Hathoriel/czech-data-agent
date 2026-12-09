@@ -6,8 +6,6 @@ An AI agent and MCP server for **Czech public open data**. Ask a question in pla
 
 ![Claude Code answering “Jak stárne Kraj Vysočina ve srovnání s celou republikou?” with the public server](assets/demo.gif)
 
-> Status: all five roadmap steps have a first version: hybrid search, SQL over the data, an answering agent with a hosted MCP server, places with area reports, and catalog changes.
-
 ## Why
 
 The Czech National Data Catalog lists tens of thousands of datasets, but finding the right one means guessing the exact words its publisher used. General chatbots answer from news articles, not from the data. This project:
@@ -84,7 +82,8 @@ and return a `source.citation` for the answer.
 
 data.gov.cz republishes the dump daily. `uv run czech-data-agent refresh` checks its
 `Last-Modified` header and rebuilds only when it changed; embeddings are cached by text hash, so a
-daily rebuild embeds only new or edited entries (seconds to a few minutes). Run it from cron, e.g.
+daily rebuild embeds only new or edited entries (seconds to a few minutes). The public server
+runs it every night by itself; for your own copy, run it from cron, e.g.
 `15 6 * * * cd /path/to/czech-data-agent && uv run czech-data-agent refresh`. The `catalog_info`
 tool reports when the catalog was published and indexed. Each refresh also records what changed
 since the previous snapshot (the dump has no modification dates), profiles new datasets and
@@ -145,13 +144,13 @@ Claude Desktop (`claude_desktop_config.json`):
 ### Over HTTP
 
 `uv run czech-data-agent serve --http` serves the same tools as streamable HTTP on
-`http://127.0.0.1:8000/mcp`. `uv run czech-data-agent publish` deploys the public server: it
-uploads the built index to the Hugging Face dataset
+`http://127.0.0.1:8000/mcp`. The public server runs [`deploy/modal_app.py`](deploy/modal_app.py)
+on [Modal](https://modal.com) and sleeps when nobody calls it. Every night it checks
+data.gov.cz and, when there is a newer catalog, rebuilds its index by itself
+(`uv run czech-data-agent refresh --hosted` does it now). `uv run czech-data-agent publish`
+deploys a new version of the code. The Hugging Face dataset
 [`Hathoriel/czech-data-agent-index`](https://huggingface.co/datasets/Hathoriel/czech-data-agent-index)
-and deploys [`deploy/modal_app.py`](deploy/modal_app.py) on [Modal](https://modal.com) at the
-pushed commit (scales to zero when idle). The `Dockerfile` and `.actor/` also package it as an
-[Apify](https://apify.com) Server Actor: a free remote MCP server, with the
-embedding model and index baked in ([ADR 0006](docs/adr/0006-apify-server-actor.md)).
+holds a prebuilt index for running your own copy.
 Each caller gets 60 catalog calls and 20 data calls per minute, and at most 4 downloads or
 queries run at once (`CZECH_DATA_AGENT_RATE_*` to change).
 
@@ -166,8 +165,8 @@ uv run czech-data-agent evaluate-agent # graded answers on eval/answer_questions
 
 A LangGraph loop over the same MCP tools: it searches the catalog, previews a table, computes
 the answer in SQL, fixes its own SQL errors and cites the dataset
-([ADR 0007](docs/adr/0007-langgraph-agent-over-mcp.md)). `--mcp-url` points it at the Apify Actor
-instead of a local server.
+([ADR 0007](docs/adr/0007-langgraph-agent-over-mcp.md)). `--mcp-url` points it at the public server
+instead of a local one.
 
 ## MCP tools
 
@@ -179,19 +178,29 @@ instead of a local server.
 | `get_dataset(iri)` | Full detail including every distribution's download URL; for a series, its latest members |
 | `list_publishers(query?)` | Publishing authorities and how many datasets each publishes |
 | `resolve_place(name, level?)` | A municipality, ORP, district or region with its ČSÚ, NUTS/LAU and RÚIAN codes, also from inflected names ("v Brně") |
-| `area_report(place, level?)` | A place's key figures from ČSÚ (population, age structure, births, deaths, migration) with the value five years earlier, the region and Czechia; precomputed by `czech-data-agent areas` |
+| `area_report(place, level?)` | A place's key figures from ČSÚ (population, age structure, births, deaths, migration) with the value five years earlier, for the place, its region and Czechia; precomputed by `czech-data-agent areas` |
 | `catalog_changes(since?, query?, kinds?)` | What was added, removed or updated in the catalog, and new releases of series, from the daily snapshots `refresh` compares |
 | `preview_data(distribution, refresh?)` | Downloads a distribution (cached, ZIPs unpacked, folder listings and page redirects followed) and shows each table's rows, columns with types and sample rows |
 | `query_data(distribution, sql, max_rows?)` | Runs read-only DuckDB SQL over those tables and returns a citation; only URLs listed in the catalog are fetched, and only from public addresses |
 | `agent_feedback(task, outcome, rating, …)` | Free; the assistant reports how the task went, which `stats` summarises |
 
-## Roadmap
+## What it can do
 
-1. ✅ Catalog ingest, embeddings, vector search, MCP server
-2. ✅ Data access: download distributions, clean, query with DuckDB, Data Profiles, folder listings and page redirects *(next: adapters for APIs)*
-3. ✅ LangGraph agent (`ask`) + graded answer evaluation; HTTP transport and Apify Server Actor
-4. ✅ Place resolution (municipality codes) + area reports
-5. ✅ Catalog changes (`catalog_changes`) *(next: alerts for a watched query)*
+- **Find the right dataset by meaning**, in Czech or English: "srazili chodce" finds
+  *Nehody s účastí chodců*. Series and per-municipality families are grouped, so one result
+  stands for a whole monthly series or 6 000 municipalities.
+- **Compute answers from the data itself**: it downloads CSV, Excel, JSON and ZIP files
+  listed in the catalog, follows folder listings and redirects, and runs SQL over them, with
+  the dataset cited.
+- **Know where a place is**: any municipality, ORP, district or region, also from inflected
+  names ("v Brně"), with its official codes.
+- **Sum up a place in one call**: population, age structure, births, deaths and migration,
+  with the value five years earlier and the same figures for its region and Czechia.
+- **Say what's new**: datasets added, removed or updated in the catalog, and new releases of
+  series.
+- **Stay current**: the public server refreshes the catalog from data.gov.cz every night.
+- **Learn from use**: assistants report how each task went (`agent_feedback`), and
+  `czech-data-agent stats` shows what they searched for, what failed and what they suggest.
 
 ## Development
 

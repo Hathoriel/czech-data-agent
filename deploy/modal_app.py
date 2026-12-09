@@ -66,6 +66,7 @@ image = (
             "CZECH_DATA_AGENT_MAX_DATA_JOBS": "3",
             "CZECH_DATA_AGENT_DUCKDB_MEMORY": "1GB",
             "TOKENIZERS_PARALLELISM": "false",
+            "PYTHONUNBUFFERED": "1",  # refresh progress shows up in the logs as it happens
             "CZECH_DATA_AGENT_USAGE_DIR": "/usage",
             # deploy/cloudflare forwards this address to the Modal URL
             "CZECH_DATA_AGENT_PUBLIC_URL": "https://mcp.czech-open-data.workers.dev/mcp",

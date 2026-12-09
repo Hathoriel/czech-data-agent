@@ -29,8 +29,8 @@ def client(monkeypatch, service):
         yield c
 
 
-def test_readiness_probe_answers(client):
-    response = client.get("/", headers={"x-apify-container-server-readiness-probe": "1"})
+def test_health_check_answers(client):
+    response = client.get("/")
     assert response.status_code == 200
 
 

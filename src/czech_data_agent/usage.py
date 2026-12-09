@@ -4,9 +4,8 @@ Every `tools/call` becomes one Usage Event: tool, arguments, ok/error, duration,
 results came back, which client called. `agent_feedback` calls are Usage Events too, so one
 stream answers "what do agents do" and "what do they think of it".
 
-- Locally the events are appended to `data/usage/usage-YYYY-MM.jsonl`.
-- On Apify the container's disk does not survive a restart, so events are also pushed, in
-  batches, to the named dataset `czech-data-agent-usage` of the Actor's owner.
+- Events are appended to `data/usage/usage-YYYY-MM.jsonl` (CZECH_DATA_AGENT_USAGE_DIR; the
+  public server keeps it on a Modal volume).
 - `CZECH_DATA_AGENT_USAGE=off` turns logging off. No headers, tokens or IPs are stored.
 
 `czech-data-agent stats` summarizes the log.
@@ -17,7 +16,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import queue
 import threading
 import time
 import uuid
@@ -27,14 +25,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
-
 from .limits import caller_id
 
 log = logging.getLogger(__name__)
 
 FEEDBACK_TOOL = "agent_feedback"
-APIFY_DATASET = "czech-data-agent-usage"
 MAX_ARG_CHARS = 2000  # long SQL is kept, a pasted CSV is not
 
 
@@ -59,11 +54,10 @@ def _clip(value: Any) -> Any:
 
 
 class UsageLog:
-    """Appends events to a monthly JSONL file and, on Apify, forwards them to a dataset."""
+    """Appends events to a monthly JSONL file."""
 
-    def __init__(self, folder: Path, apify: ApifySink | None = None) -> None:
+    def __init__(self, folder: Path) -> None:
         self.folder = folder
-        self.apify = apify
         self._lock = threading.Lock()
 
     def record(self, event: dict) -> None:
@@ -76,50 +70,6 @@ class UsageLog:
                 f.write(line + "\n")
         except OSError as error:
             log.warning("usage log write failed: %s", error)
-        if self.apify:
-            self.apify.put(event)
-
-
-class ApifySink:
-    """Batches events into a named Apify dataset from a background thread."""
-
-    def __init__(self, token: str, api: str, every_s: float = 30, batch: int = 100) -> None:
-        self.token, self.api = token, api.rstrip("/")
-        self.every_s, self.batch = every_s, batch
-        self._queue: queue.Queue[dict] = queue.Queue(maxsize=10_000)
-        self._dataset_id: str | None = None
-        threading.Thread(target=self._loop, name="usage-to-apify", daemon=True).start()
-
-    def put(self, event: dict) -> None:
-        try:
-            self._queue.put_nowait(event)
-        except queue.Full:
-            log.warning("usage queue full, event dropped")
-
-    def _loop(self) -> None:
-        while True:
-            items = [self._queue.get()]  # block until there is something to send
-            deadline = time.monotonic() + self.every_s
-            while len(items) < self.batch and (left := deadline - time.monotonic()) > 0:
-                try:
-                    items.append(self._queue.get(timeout=left))
-                except queue.Empty:
-                    break
-            try:
-                self._send(items)
-            except Exception as error:  # never let analytics take the server down
-                log.warning("usage push to Apify failed (%d events lost): %s", len(items), error)
-
-    def _send(self, items: list[dict]) -> None:
-        headers = {"Authorization": f"Bearer {self.token}"}
-        with httpx.Client(timeout=15, headers=headers) as client:
-            if not self._dataset_id:
-                # Get-or-create: a named dataset belongs to the Actor's owner and outlives runs.
-                r = client.post(f"{self.api}/v2/datasets", params={"name": APIFY_DATASET})
-                r.raise_for_status()
-                self._dataset_id = r.json()["data"]["id"]
-            r = client.post(f"{self.api}/v2/datasets/{self._dataset_id}/items", json=items)
-            r.raise_for_status()
 
 
 _log: UsageLog | None = None
@@ -128,15 +78,7 @@ _log: UsageLog | None = None
 def usage_log() -> UsageLog:
     global _log
     if _log is None:
-        from .hosting import on_apify
-
-        sink = None
-        if on_apify():
-            sink = ApifySink(
-                os.environ["APIFY_TOKEN"],
-                os.environ.get("APIFY_API_BASE_URL", "https://api.apify.com"),
-            )
-        _log = UsageLog(usage_dir(), sink)
+        _log = UsageLog(usage_dir())
     return _log
 
 
@@ -235,19 +177,6 @@ def read_events(folder: Path, since: str | None = None) -> list[dict]:
                 if not since or event["ts"] >= since:
                     events.append(event)
     return events
-
-
-def fetch_apify_events(token: str, api: str = "https://api.apify.com") -> list[dict]:
-    """Download every event from the Actor owner's usage dataset."""
-    api = api.rstrip("/")
-    headers = {"Authorization": f"Bearer {token}"}
-    with httpx.Client(timeout=60, headers=headers) as client:
-        me = client.get(f"{api}/v2/users/me")
-        me.raise_for_status()
-        dataset = f"{me.json()['data']['username']}~{APIFY_DATASET}"
-        r = client.get(f"{api}/v2/datasets/{dataset}/items", params={"clean": "true"})
-        r.raise_for_status()
-        return r.json()
 
 
 def _pct(values: list[int], p: float) -> int:

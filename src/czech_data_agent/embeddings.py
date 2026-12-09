@@ -31,9 +31,14 @@ class SentenceTransformerEmbedder:
 
     @cached_property
     def _model(self):
+        import torch
         from sentence_transformers import SentenceTransformer
 
-        model = SentenceTransformer(self.name)
+        kwargs = {}
+        if not (torch.cuda.is_available() or torch.backends.mps.is_available()):
+            # The model ships in bfloat16, which most server CPUs run many times slower.
+            kwargs["model_kwargs"] = {"dtype": torch.float32}
+        model = SentenceTransformer(self.name, **kwargs)
         model.max_seq_length = 512  # Search Texts are short; this caps the rare outlier.
         return model
 

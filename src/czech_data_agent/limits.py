@@ -7,7 +7,8 @@ Two limits, both answered with an MCP error that says when to retry:
   heavy callers cannot take all memory and CPU from the rest. A call waits up to
   `CZECH_DATA_AGENT_QUEUE_S` seconds for a free slot before it is turned away.
 
-The caller is the Apify user when the platform says who it is, otherwise the client address.
+The caller is the client address: the one our proxy vouches for (deploy/cloudflare), else the
+first X-Forwarded-For hop, else the connection's peer.
 """
 
 from __future__ import annotations
@@ -21,7 +22,6 @@ from typing import Any
 
 DATA_TOOLS = {"preview_data", "query_data"}
 FREE_TOOLS = {"catalog_info", "agent_feedback"}
-CALLER_HEADERS = ("x-apify-user-id", "x-apify-username")
 
 
 def _env_int(name: str, default: int) -> int:
@@ -105,9 +105,9 @@ def caller_id(ctx: Any) -> str | None:
     headers = getattr(request, "headers", None)
     if not headers:
         return None
-    raw = next((headers[h] for h in CALLER_HEADERS if headers.get(h)), None)
+    raw = None
     secret = os.environ.get("CZECH_DATA_AGENT_PROXY_SECRET")
-    if raw is None and secret and headers.get("x-proxy-secret") == secret:
+    if secret and headers.get("x-proxy-secret") == secret:
         raw = headers.get("x-client-ip")  # our own proxy (deploy/cloudflare) says who called
     if raw is None:
         forwarded = headers.get("x-forwarded-for", "")

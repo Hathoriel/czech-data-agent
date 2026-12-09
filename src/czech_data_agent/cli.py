@@ -339,8 +339,9 @@ def ask(
     question: str = typer.Argument(None, help="Omit for an interactive conversation."),
     model: str = typer.Option("claude-opus-5-5", help="Claude model for the agent."),
     effort: str = typer.Option("medium", help="low | medium | high | xhigh | max"),
-    mcp_url: str = typer.Option(None, help="Remote MCP server (e.g. the Apify Actor's /mcp URL)."),
-    mcp_token: str = typer.Option(None, envvar="APIFY_TOKEN", help="Token for --mcp-url."),
+    mcp_url: str = typer.Option(
+        None, help="Remote MCP server, e.g. https://mcp.czech-open-data.workers.dev/mcp."
+    ),
 ) -> None:
     """Answer a question with the LangGraph agent (needs ANTHROPIC_API_KEY)."""
     import asyncio
@@ -355,7 +356,7 @@ def ask(
             typer.secho(f"  ✗ {str(message.content)[:160]}", fg="yellow")
 
     async def main() -> None:
-        async with await Agent.connect(model, effort, mcp_url, mcp_token) as agent:
+        async with await Agent.connect(model, effort, mcp_url) as agent:
             pending = question
             while True:
                 if not pending:
@@ -418,20 +419,16 @@ def evaluate_agent(
 @app.command()
 def stats(
     days: int = typer.Option(30, help="Only the last N days."),
-    apify: bool = typer.Option(False, help="Read the hosted Actor's log (needs APIFY_TOKEN)."),
     hosted: bool = typer.Option(False, help="Read the public server's log from its Modal volume."),
     as_json: bool = typer.Option(False, "--json", help="Print the summary as JSON."),
 ) -> None:
     """What agents did with the tools, and what they said in agent_feedback."""
-    import os
     from datetime import timedelta
 
-    from .usage import fetch_apify_events, read_events, summarize, usage_dir
+    from .usage import read_events, summarize, usage_dir
 
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
-    if apify:
-        events = [e for e in fetch_apify_events(os.environ["APIFY_TOKEN"]) if e["ts"] >= since]
-    elif hosted:
+    if hosted:
         import subprocess
         import tempfile
         from pathlib import Path
@@ -483,7 +480,7 @@ def stats(
 
 @app.command()
 def serve(
-    http: bool = typer.Option(False, help="Serve streamable HTTP on /mcp (Apify, remote clients)."),
+    http: bool = typer.Option(False, help="Serve streamable HTTP on /mcp (remote clients)."),
 ) -> None:
     """Run the MCP server: stdio for local clients, --http for remote ones."""
     from .server import run

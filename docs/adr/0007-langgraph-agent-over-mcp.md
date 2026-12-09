@@ -4,7 +4,7 @@ When someone asks through Claude Desktop or Claude Code, their assistant is the 
 MCP server only provides tools. To answer people who have no such assistant (a web page, an API,
 a chat bot), and to measure answer quality, we run an agent of our own: `czech-data-agent ask`.
 
-- **The tools come from the MCP server**, over stdio locally or over HTTP from the Apify Actor,
+- **The tools come from the MCP server**, over stdio locally or over HTTP from the public server,
   so the agent and every external client use exactly the same tools. We do not reimplement them.
 - **LangGraph** gives an explicit graph (agent ⇄ tools, then a forced wrap-up at the step limit),
   a checkpointer for follow-up questions in one conversation, and streamed steps for the UI.

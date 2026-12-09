@@ -179,8 +179,8 @@ def summarize(e: SearchEntry, description_chars: int = 300) -> EntrySummary:
 
 
 def _limits_from_env() -> Limits:
-    # Hosts with a request deadline (Apify: 5 min) shorten the download timeout so that
-    # download + query still fit (ADR 0006).
+    # Hosts with a request deadline shorten the download timeout so that download + query
+    # still fit in it.
     timeout = os.environ.get("CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S")
     if not timeout:
         return Limits()

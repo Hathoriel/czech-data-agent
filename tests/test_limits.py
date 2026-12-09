@@ -13,14 +13,13 @@ def tight(monkeypatch):
 
 @pytest.fixture
 def client(monkeypatch, service, tight):
-    monkeypatch.delenv("ACTOR_RUN_ID", raising=False)
     monkeypatch.setattr(server, "service", lambda: service)
     with TestClient(hosting.http_app()) as c:
         yield c
 
 
 def _search(client, user="u1"):
-    headers = {**HEADERS, "x-apify-user-id": user}
+    headers = {**HEADERS, "x-forwarded-for": user}
     response = client.post("/mcp", headers=headers, json=_call("search_datasets", {"query": "x"}))
     return response.json()["result"]
 
@@ -75,7 +74,7 @@ async def test_busy_server_turns_data_calls_away(tight):
         params = {"name": "query_data", "arguments": {}}
 
         class request:
-            headers = {"x-apify-user-id": "u1"}
+            headers = {"x-forwarded-for": "u1"}
 
     async def never(ctx):
         raise AssertionError("should not run")

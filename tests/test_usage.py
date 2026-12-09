@@ -8,7 +8,6 @@ from .test_hosting import HEADERS, _call
 
 @pytest.fixture
 def client(monkeypatch, service):
-    monkeypatch.delenv("ACTOR_RUN_ID", raising=False)
     monkeypatch.setattr(server, "service", lambda: service)
     with TestClient(hosting.http_app()) as c:
         yield c

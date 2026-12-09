@@ -8,7 +8,7 @@
                  END                          wrap_up (answer with what it has, no tools)
 
 The tools are not reimplemented: the agent connects to the MCP server (a local subprocess over
-stdio, or a remote URL such as the Apify Server Actor), the same one Claude Desktop uses.
+stdio, or a remote URL such as the public server), the same one Claude Desktop uses.
 A checkpointer keeps each conversation (thread) so follow-up questions see earlier results.
 """
 
@@ -154,13 +154,12 @@ def _text(message: AIMessage) -> str:
     ).strip()
 
 
-def mcp_server(url: str | None = None, token: str | None = None) -> Any:
+def mcp_server(url: str | None = None) -> Any:
     """Where the tools come from: a remote MCP URL, or this package's server over stdio."""
     from mcp.client.stdio import StdioServerParameters
 
     if url:
-        # Apify accepts its API token as a query parameter as well as a Bearer header.
-        return f"{url}{'&' if '?' in url else '?'}token={token}" if token else url
+        return url
     return StdioServerParameters(
         command=sys.executable,
         args=["-c", "from czech_data_agent.server import run; run()"],
@@ -210,7 +209,6 @@ class Agent:
         model: str = DEFAULT_MODEL,
         effort: str = "medium",
         mcp_url: str | None = None,
-        mcp_token: str | None = None,
         server: Any = None,
     ) -> Agent:
         """Connect to the MCP server (`server` may also be an in-process MCPServer, for tests)."""
@@ -218,7 +216,7 @@ class Agent:
         from mcp import Client
 
         stack = AsyncExitStack()
-        client = await stack.enter_async_context(Client(server or mcp_server(mcp_url, mcp_token)))
+        client = await stack.enter_async_context(Client(server or mcp_server(mcp_url)))
         tools = await mcp_tools(client)
         llm = ChatAnthropic(model=model, effort=effort, max_tokens=16_000, max_retries=3)
         return cls(build_graph(llm, tools, checkpointer=InMemorySaver()), stack)
