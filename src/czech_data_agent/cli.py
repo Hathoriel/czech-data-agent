@@ -168,6 +168,77 @@ def profile(
                 typer.echo(f"{i}/{len(targets)}  ok {ok}  failed {failed}  ({rate:.1f}/s)")
 
 
+DATA_FILES = [
+    "catalog.jsonl.gz",
+    "entries.jsonl.gz",
+    "snapshot-info.json",
+    "places.json",
+    "areas.json.gz",
+    "profiles.jsonl",
+    "changes.jsonl",
+    "chroma/**",
+]
+
+
+@app.command()
+def publish(
+    space: str = typer.Option("Hathoriel/czech-open-data", help="Hugging Face Space to deploy."),
+    dataset: str = typer.Option(
+        "Hathoriel/czech-data-agent-index", help="Dataset that holds the prebuilt index."
+    ),
+    code_ref: str = typer.Option("", help="Git commit to deploy (default: HEAD, must be pushed)."),
+) -> None:
+    """Upload the index to a Hugging Face dataset and redeploy the Space with it (needs
+    `hf auth login`). The Space rebuilds from GitHub at the given commit."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    from huggingface_hub import HfApi
+
+    paths = Paths()
+    missing = [f for f in DATA_FILES if "*" not in f and not (paths.root / f).exists()]
+    if missing:
+        raise typer.BadParameter(f"build these first: {', '.join(missing)}")
+    root = Path(__file__).resolve().parents[2]
+    ref = code_ref or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True)
+    ref = ref.strip()
+    pushed = subprocess.run(
+        ["git", "branch", "-r", "--contains", ref], cwd=root, capture_output=True, text=True
+    ).stdout.strip()
+    if not pushed:
+        raise typer.BadParameter(f"commit {ref[:8]} is not pushed to GitHub yet")
+
+    api = HfApi()
+    api.create_repo(dataset, repo_type="dataset", exist_ok=True)
+    data = api.upload_folder(
+        repo_id=dataset,
+        repo_type="dataset",
+        folder_path=paths.root,
+        allow_patterns=DATA_FILES,
+        delete_patterns=["chroma/**"],  # an old index must not mix with the new one
+        commit_message=f"Index of {_read_info(paths).get('catalog_published_at', '?')}",
+    )
+    typer.echo(f"Data: {dataset} @ {data.oid[:8]}")
+
+    api.create_repo(space, repo_type="space", space_sdk="docker", exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for name in ("Dockerfile", "README.md"):
+            (folder / name).write_bytes((root / "deploy/huggingface" / name).read_bytes())
+        (folder / "CODE_REF").write_text(ref + "\n")
+        (folder / "DATA_REF").write_text(data.oid + "\n")
+        api.upload_folder(
+            repo_id=space,
+            repo_type="space",
+            folder_path=folder,
+            commit_message=f"Deploy {ref[:8]} with data {data.oid[:8]}",
+        )
+    host = space.lower().replace("/", "-").replace("_", "-")
+    typer.echo(f"Space: https://huggingface.co/spaces/{space} (building)")
+    typer.echo(f"MCP URL: https://{host}.hf.space/mcp")
+
+
 def _build_service(paths: Paths | None = None) -> CatalogService:
     """For build steps: ČSÚ's full tables run to hundreds of MB, more than a tool call may
     spend on a download, so allow 30 minutes."""
