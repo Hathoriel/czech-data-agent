@@ -183,7 +183,8 @@ def _limits_from_env() -> Limits:
     timeout = os.environ.get("CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S")
     if not timeout:
         return Limits()
-    return Limits(download_timeout_s=float(timeout), listing_timeout_s=float(timeout))
+    seconds = float(timeout)
+    return Limits(download_timeout_s=seconds, listing_timeout_s=seconds, total_timeout_s=seconds)
 
 
 class CatalogService:

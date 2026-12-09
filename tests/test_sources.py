@@ -250,3 +250,127 @@ def test_a_listing_stops_downloading_when_out_of_time(tmp_path):
     preview = store.preview(BASE)
     assert [t.source for t in preview.tables] == ["a.csv"]
     assert "b.csv (out of time)" in preview.note
+
+
+def _resolver(monkeypatch, table: dict[str, str]):
+    import socket
+
+    def fake(host, port, *args, **kwargs):
+        if host not in table:
+            raise socket.gaierror(8, "nodename nor servname provided")
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (table[host], port))]
+
+    monkeypatch.setattr(tables.socket, "getaddrinfo", fake)
+
+
+def test_the_ascii_host_is_checked_not_its_unicode_spelling(monkeypatch):
+    # "ß.evil.test" connects as xn--zca.evil.test, which Python's IDNA codec would check as
+    # ss.evil.test: a different name that can point somewhere harmless.
+    _resolver(monkeypatch, {"ss.evil.test": "93.184.215.14", "xn--zca.evil.test": "127.0.0.1"})
+    with pytest.raises(DataError, match="xn--zca.evil.test"):
+        tables.refuse_private_hosts(httpx.Request("GET", "http://ß.evil.test/x.csv"))
+
+
+def test_unresolvable_hosts_are_refused(monkeypatch):
+    _resolver(monkeypatch, {})
+    with pytest.raises(DataError, match="cannot resolve"):
+        tables.refuse_private_hosts(httpx.Request("GET", "http://nowhere.test/x.csv"))
+
+
+@pytest.mark.parametrize("ip", ["64:ff9b::a9fe:a9fe", "::ffff:127.0.0.1", "fd00::1"])
+def test_private_addresses_hidden_in_ipv6_are_refused(ip):
+    assert not tables._is_public(ip)
+
+
+def test_public_addresses_pass():
+    assert tables._is_public("93.184.215.14") and tables._is_public("2a00:1450:4001::64")
+
+
+def test_many_archives_share_one_unpack_budget(tmp_path):
+    import io
+    import zipfile
+
+    def zipped(name: str) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(name, "a,b\n" + "1,2\n" * 200)  # ~800 bytes unpacked
+        return buf.getvalue()
+
+    store, _ = store_for(
+        tmp_path,
+        {
+            BASE: listing("a.zip", "b.zip", "c.zip"),
+            **{BASE + f"{n}.zip": zipped(f"{n}.csv") for n in "abc"},
+        },
+    )
+    store.limits = tables.Limits(max_unpacked_bytes=2000)  # one fits, all three do not
+    with pytest.raises(DataError, match="unpacks to more than the size limit"):
+        store.preview(BASE)
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("..", "download"), ("", "download"), ("a\x00b.csv", "a_b.csv"), ("x/y.csv", "x_y.csv")],
+)
+def test_safe_names(name, expected):
+    assert tables.safe_name(name) == expected
+
+
+def test_long_names_keep_their_extension():
+    name = tables.safe_name("ř" * 200 + ".csv")
+    assert name.endswith(".csv") and len(name.encode()) <= 150
+
+
+def test_odd_names_from_the_server_still_load(tmp_path):
+    store, _ = store_for(tmp_path, {"https://x.test/a/%2e%2e": b"a,b\n1,2\n"})
+    assert store.preview("https://x.test/a/%2e%2e").tables[0].rows == 1
+
+
+def test_a_cached_copy_whose_database_vanished_is_loaded_again(tmp_path):
+    store, server = store_for(tmp_path, {"https://x.test/a.csv": b"a\n1\n"})
+    store.preview("https://x.test/a.csv")
+    (store._dir("https://x.test/a.csv") / "tables.duckdb").unlink()
+    assert store.preview("https://x.test/a.csv").tables[0].rows == 1
+    assert len(server.requests) == 2
+
+
+def test_refresh_right_after_a_download_does_not_download_again(tmp_path):
+    store, server = store_for(tmp_path, {"https://x.test/a.csv": b"a\n1\n"})
+    store.preview("https://x.test/a.csv")
+    store.preview("https://x.test/a.csv", refresh=True)
+    assert len(server.requests) == 1
+
+
+def test_retries_stop_when_the_load_is_out_of_time(tmp_path):
+    store, server = store_for(tmp_path, {"https://slow.test/a.csv": [503]})
+    store.limits = tables.Limits(total_timeout_s=1)  # no time left to wait and retry
+    with pytest.raises(DataError, match="HTTP 503"):
+        store.preview("https://slow.test/a.csv")
+    assert len(server.requests) == 1
+
+
+def test_year_folders_are_read_newest_first(tmp_path):
+    years = [f"{y}/" for y in range(1961, 2025)]
+    routes = {BASE: listing("../", *years)}
+    for y in range(1961, 2025):
+        routes[BASE + f"{y}/"] = listing(f"srazky_{y}.csv")
+    routes[BASE + "2024/srazky_2024.csv"] = b"stanice,mm\nA,1\n"
+    store, server = store_for(tmp_path, routes)
+    preview = store.preview(BASE)
+    assert [t.source for t in preview.tables] == ["srazky_2024.csv"]  # one per kind
+    assert BASE + "1961/" not in server.requests
+
+
+def test_czech_dates_pick_the_newest_file():
+    found = parse_listing(
+        listing("data_31.12.2023.csv", "data_15.06.2024.csv", "data_1.1.2024.csv").decode(),
+        BASE,
+    )
+    assert found.files == [BASE + "data_15.06.2024.csv"]
+
+
+def test_a_site_root_listing_does_not_follow_other_sites():
+    page = listing("https://www.facebook.com/", "/o-nas/", "data.csv").decode()
+    found = parse_listing(page, "https://www.obec.test")
+    assert found.files == ["https://www.obec.test/data.csv"]
+    assert found.folders == ["https://www.obec.test/o-nas/"]

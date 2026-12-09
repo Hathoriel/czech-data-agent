@@ -55,18 +55,34 @@ def meta_refresh(page: str, base: str) -> str | None:
     return target if urlsplit(target).scheme in {"http", "https"} else None
 
 
-def _kind(name: str) -> str:
+_CZECH_DATE = re.compile(r"(?<!\d)(\d{1,2})\.(\d{1,2})\.(\d{4})(?!\d)")
+
+
+def _sortable(name: str) -> str:
+    """Czech dates (31.12.2023, 1.1.2024) as YYYYMMDD, so names sort by date."""
+    return _CZECH_DATE.sub(
+        lambda m: f"{m.group(3)}{int(m.group(2)):02d}{int(m.group(1)):02d}", name.lower()
+    )
+
+
+def kind(name: str) -> str:
     """Files that differ only in numbers of two or more digits (dates, hours) are one kind:
     keep the newest. Single digits usually tell kinds apart ("meta1", "meta2")."""
-    return re.sub(r"\d{2,}", "#", name.lower())
+    return re.sub(r"\d{2,}", "#", _sortable(name))
+
+
+def newest_first(urls: list[str]) -> list[str]:
+    """Order URLs newest first, by the dates and numbers in their names (years, months)."""
+    return sorted(urls, key=lambda u: _sortable(unquote(u.rstrip("/"))), reverse=True)
 
 
 def parse_listing(page: str, base: str) -> Listing | None:
     """Data files and subfolders of a folder listing, or None if the page is not one.
 
     Only links below `base` count, so navigation, stylesheets and other sites are ignored."""
-    if not base.endswith("/"):
-        base = base.rsplit("/", 1)[0] + "/"
+    parts = urlsplit(base)
+    folder = parts.path if parts.path.endswith("/") else parts.path.rsplit("/", 1)[0] + "/"
+    base = f"{parts.scheme}://{parts.netloc}{folder or '/'}"
     files, folders = [], []
     for href in dict.fromkeys(_HREF.findall(page)):
         target = urljoin(base, html.unescape(href))
@@ -82,10 +98,12 @@ def parse_listing(page: str, base: str) -> Listing | None:
     if not files and not folders:
         return None
     newest: dict[str, str] = {}
-    for f in sorted(files):
-        newest[_kind(PurePosixPath(unquote(f)).name)] = f
+    for f in newest_first(files):
+        newest.setdefault(kind(PurePosixPath(unquote(f)).name), f)
     order = sorted(newest.values(), key=lambda u: _rank(u))
-    return Listing(files=order[:MAX_FILE_GROUPS], folders=folders, total_files=len(files))
+    return Listing(
+        files=order[:MAX_FILE_GROUPS], folders=newest_first(folders), total_files=len(files)
+    )
 
 
 def _rank(url: str) -> tuple[int, str]:

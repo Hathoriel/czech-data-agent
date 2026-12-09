@@ -225,3 +225,13 @@ def test_copies_loaded_by_older_code_are_loaded_again(store, server):
     meta.write_text(meta.read_text().replace(current, '"loader": 1'))
     store.preview("https://x.test/a.csv")
     assert len(server.requests) == 2 and current in meta.read_text()
+
+
+def test_commas_inside_a_quoted_header_do_not_decide_the_delimiter(store, server):
+    body = '"Ukazatel (tis. Kč, bez DPH, běžné, kapitálové)";Rok\n"Výdaje, celkem";2024\n'
+    server.files["https://x.test/rozpocet.csv"] = body.encode()
+    [table] = store.preview("https://x.test/rozpocet.csv").tables
+    assert [c.name for c in table.columns] == [
+        "Ukazatel (tis. Kč, bez DPH, běžné, kapitálové)",
+        "Rok",
+    ]

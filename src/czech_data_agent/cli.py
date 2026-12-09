@@ -174,7 +174,9 @@ def _build_service(paths: Paths | None = None) -> CatalogService:
     from dataclasses import replace
 
     svc = CatalogService(paths or Paths())
-    svc.tables.limits = replace(svc.tables.limits, download_timeout_s=1800, listing_timeout_s=1800)
+    svc.tables.limits = replace(
+        svc.tables.limits, download_timeout_s=1800, listing_timeout_s=1800, total_timeout_s=3600
+    )
     return svc
 
 
