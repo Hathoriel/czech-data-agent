@@ -147,7 +147,7 @@ instead of a local server.
 
 | Tool | What it does |
 |---|---|
-| `search_datasets(query, limit?, publisher?, theme?, format?, queryable_only?)` | Hybrid search; returns datasets and whole series with formats, Data Access, period and a data.gov.cz link |
+| `search_datasets(query, limit?, publisher?, theme?, format?, queryable_only?)` | Hybrid search; returns datasets and whole series with formats, Data Access, period, a data.gov.cz link and, once loaded, the tables and columns (`data_profile`) |
 | `search_members(id, query, limit?)` | Find the one member you need inside a series or family, e.g. Humpolec in "ZPS obec …" |
 | `catalog_info()` | When the catalog was published and indexed, and how many entries it has |
 | `get_dataset(iri)` | Full detail including every distribution's download URL; for a series, its latest members |
@@ -155,13 +155,14 @@ instead of a local server.
 | `resolve_place(name, level?)` | A municipality, ORP, district or region with its ČSÚ, NUTS/LAU and RÚIAN codes, also from inflected names ("v Brně") |
 | `area_report(place, level?)` | A place's key figures from ČSÚ (population, age structure, births, deaths, migration) with the value five years earlier, the region and Czechia; precomputed by `czech-data-agent areas` |
 | `catalog_changes(since?, query?, kinds?)` | What was added, removed or updated in the catalog, and new releases of series, from the daily snapshots `refresh` compares |
-| `preview_data(distribution, refresh?)` | Downloads a distribution (cached, ZIPs unpacked) and shows each table's rows, columns with types and sample rows |
-| `query_data(distribution, sql, max_rows?)` | Runs read-only DuckDB SQL over those tables; only URLs listed in the catalog are fetched |
+| `preview_data(distribution, refresh?)` | Downloads a distribution (cached, ZIPs unpacked, folder listings and page redirects followed) and shows each table's rows, columns with types and sample rows |
+| `query_data(distribution, sql, max_rows?)` | Runs read-only DuckDB SQL over those tables and returns a citation; only URLs listed in the catalog are fetched, and only from public addresses |
+| `agent_feedback(task, outcome, rating, …)` | Free; the assistant reports how the task went, which `stats` summarises |
 
 ## Roadmap
 
 1. ✅ Catalog ingest, embeddings, vector search, MCP server
-2. ✅ Data access: download distributions, clean, query with DuckDB, Data Profiles *(next: adapters for APIs and folder listings)*
+2. ✅ Data access: download distributions, clean, query with DuckDB, Data Profiles, folder listings and page redirects *(next: adapters for APIs)*
 3. ✅ LangGraph agent (`ask`) + graded answer evaluation; HTTP transport and Apify Server Actor
 4. ✅ Place resolution (municipality codes) + area reports
 5. ✅ Catalog changes (`catalog_changes`) *(next: alerts for a watched query)*
