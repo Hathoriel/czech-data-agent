@@ -59,7 +59,7 @@ image = (
             "CZECH_DATA_AGENT_CACHE_GB": "8",
             "CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S": "240",
             "CZECH_DATA_AGENT_MAX_DATA_JOBS": "3",
-            "CZECH_DATA_AGENT_DUCKDB_MEMORY": "1500MB",
+            "CZECH_DATA_AGENT_DUCKDB_MEMORY": "1GB",
             "TOKENIZERS_PARALLELISM": "false",
             "CZECH_DATA_AGENT_USAGE_DIR": "/usage",
         }
@@ -78,10 +78,10 @@ usage = modal.Volume.from_name("czech-open-data-usage", create_if_missing=True)
 
 
 @app.function(
-    cpu=2,
-    memory=6144,
+    cpu=1,  # search is ~0.5 s on one core; downloads wait on the network, not the CPU
+    memory=4096,
     timeout=600,
-    scaledown_window=300,
+    scaledown_window=120,  # billed while idle too: sleep two minutes after the last call
     max_containers=1,
     volumes={"/usage": usage},
 )
