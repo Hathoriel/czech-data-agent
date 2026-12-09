@@ -168,6 +168,7 @@ def profile(
                 typer.echo(f"{i}/{len(targets)}  ok {ok}  failed {failed}  ({rate:.1f}/s)")
 
 
+USAGE_VOLUME = "czech-open-data-usage"  # deploy/modal_app.py writes the usage log here
 DATA_FILES = [
     "catalog.jsonl.gz",
     "entries.jsonl.gz",
@@ -398,6 +399,7 @@ def evaluate_agent(
 def stats(
     days: int = typer.Option(30, help="Only the last N days."),
     apify: bool = typer.Option(False, help="Read the hosted Actor's log (needs APIFY_TOKEN)."),
+    hosted: bool = typer.Option(False, help="Read the public server's log from its Modal volume."),
     as_json: bool = typer.Option(False, "--json", help="Print the summary as JSON."),
 ) -> None:
     """What agents did with the tools, and what they said in agent_feedback."""
@@ -409,6 +411,18 @@ def stats(
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     if apify:
         events = [e for e in fetch_apify_events(os.environ["APIFY_TOKEN"]) if e["ts"] >= since]
+    elif hosted:
+        import subprocess
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(
+                ["uvx", "modal", "volume", "get", USAGE_VOLUME, "/", tmp, "--force"],
+                check=True,
+                capture_output=True,
+            )
+            events = read_events(Path(tmp), since)
     else:
         events = read_events(usage_dir(), since)
     s = summarize(events)

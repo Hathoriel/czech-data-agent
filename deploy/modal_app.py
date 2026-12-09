@@ -61,6 +61,7 @@ image = (
             "CZECH_DATA_AGENT_MAX_DATA_JOBS": "3",
             "CZECH_DATA_AGENT_DUCKDB_MEMORY": "1500MB",
             "TOKENIZERS_PARALLELISM": "false",
+            "CZECH_DATA_AGENT_USAGE_DIR": "/usage",
         }
     )
     .pip_install(torch, index_url="https://download.pytorch.org/whl/cpu")
@@ -71,9 +72,19 @@ image = (
 )
 
 app = modal.App("czech-open-data", image=image)
+# The usage log outlives the container (`czech-data-agent stats --hosted` reads it). One container
+# at most, so one writer per file.
+usage = modal.Volume.from_name("czech-open-data-usage", create_if_missing=True)
 
 
-@app.function(cpu=2, memory=6144, timeout=600, scaledown_window=300, max_containers=1)
+@app.function(
+    cpu=2,
+    memory=6144,
+    timeout=600,
+    scaledown_window=300,
+    max_containers=1,
+    volumes={"/usage": usage},
+)
 @modal.concurrent(max_inputs=32)
 @modal.asgi_app(label="czech-open-data")
 def serve():
