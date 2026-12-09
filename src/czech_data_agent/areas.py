@@ -91,6 +91,12 @@ class Figure(BaseModel):
     five_years_earlier: float | None = Field(None, description="Value 5 periods before")
     region: float | None = Field(None, description="Same figure for the region (kraj)")
     country: float | None = Field(None, description="Same figure for Czechia")
+    region_five_years_earlier: float | None = Field(
+        None, description="The region's figure 5 periods before"
+    )
+    country_five_years_earlier: float | None = Field(
+        None, description="Czechia's figure 5 periods before"
+    )
     area: str | None = Field(
         None, description="Set when the figure is for a larger area than the place (its ORP)"
     )
@@ -201,6 +207,9 @@ def report(data: dict, places: Places, name: str, level=None) -> AreaReport | No
         if not points and orp_values.get(ind["key"]):
             points, area = orp_values[ind["key"]], f"SO ORP {orp.name}"
         period, value = points[-1] if points else (None, None)
+        earlier = period - 5 if period else None
+        reg_points = reg.get(ind["key"], [])
+        country_points = country.get(ind["key"], [])
         figures.append(
             Figure(
                 indicator=ind["key"],
@@ -208,9 +217,11 @@ def report(data: dict, places: Places, name: str, level=None) -> AreaReport | No
                 unit=ind["unit"],
                 value=value,
                 period=period,
-                five_years_earlier=_at(points, period - 5) if period else None,
-                region=_at(reg.get(ind["key"], []), period) if reg else None,
-                country=_at(country.get(ind["key"], []), period),
+                five_years_earlier=_at(points, earlier),
+                region=_at(reg_points, period),
+                country=_at(country_points, period),
+                region_five_years_earlier=_at(reg_points, earlier),
+                country_five_years_earlier=_at(country_points, earlier),
                 area=area,
                 source=ind["source"],
             )

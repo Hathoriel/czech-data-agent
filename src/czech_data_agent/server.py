@@ -208,9 +208,10 @@ def area_report(
     level: Annotated[Level | None, Field(description="Only this kind of place.")] = None,
 ) -> AreaReport:
     """Key figures for a Czech place from ČSÚ data, in one call: population, average age, age
-    structure, births, deaths and migration, each with its year, the value five years earlier
-    and the same figure for the region and for Czechia. Births, deaths and migration exist only
-    down to ORP: for a municipality they are its ORP's, and area says so. Use it for questions like "how is Humpolec doing" or to compare
+    structure, births, deaths and migration, each with its year and the value five years
+    earlier, for the place, its region and Czechia, so trends compare without more queries.
+    Births, deaths and migration exist only down to ORP: for a municipality they are its
+    ORP's, and area says so. Use it for questions like "how is Humpolec doing" or to compare
     places; for anything else, search the catalog. Cite each figure's source."""
     svc = service()
     try:

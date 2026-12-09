@@ -14,8 +14,8 @@ DATA = {
     "values": {
         "547999": {"population": [[2020, 10975.0], [2025, 11487.0]]},
         "6103": {"population": [[2025, 18793.0]], "births": [[2020, 11.45], [2025, 7.89]]},
-        "CZ063": {"population": [[2025, 515953.0]], "births": [[2025, 7.55]]},
-        "CZ": {"population": [[2025, 10915839.0]], "births": [[2025, 7.13]]},
+        "CZ063": {"population": [[2020, 509813.0], [2025, 515953.0]], "births": [[2025, 7.55]]},
+        "CZ": {"population": [[2020, 10701777.0], [2025, 10915839.0]], "births": [[2025, 7.13]]},
     },
 }
 
@@ -33,6 +33,15 @@ def test_town_is_preferred_over_its_orp_and_compared_with_region_and_country(pla
     assert (pop.value, pop.period, pop.five_years_earlier) == (11487.0, 2025, 10975.0)
     assert (pop.region, pop.country, pop.area) == (515953.0, 10915839.0, None)
     assert pop.source == "Zdroj: A"
+
+
+def test_region_and_country_five_years_earlier_so_trends_compare_in_one_call(places):
+    pop, births = report(DATA, places, "Humpolec").figures
+    assert (pop.region_five_years_earlier, pop.country_five_years_earlier) == (
+        509813.0,
+        10701777.0,
+    )
+    assert (births.region_five_years_earlier, births.country_five_years_earlier) == (None, None)
 
 
 def test_figures_published_only_for_orp_say_so(places):
