@@ -190,3 +190,48 @@ def test_csv_that_duckdb_cannot_sniff_is_rewritten(tmp_path):
     [table] = store.preview("https://kraj.test/cile.csv").tables
     assert "rewritten by Python's csv reader" in table.read_as
     assert table.rows == 15 and table.columns[0].name == "OBJECTID"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:8000/admin.csv",
+        "http://localhost/x.csv",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.5/x.csv",
+        "http://[::1]/x.csv",
+    ],
+)
+def test_private_addresses_are_refused(tmp_path, url):
+    with pytest.raises(DataError, match="not a public internet address"):
+        TableStore(tmp_path / "c").preview(url)
+
+
+def test_redirects_to_private_addresses_are_refused(tmp_path):
+    page = b'<html><head><meta http-equiv="refresh" content="0;url=http://169.254.169.254/"></head></html>'
+    server = Server({"https://93.184.215.14/x.csv": page})
+    client = httpx.Client(
+        transport=httpx.MockTransport(server),
+        event_hooks={"request": [tables.refuse_private_hosts]},
+    )
+    store = TableStore(tmp_path / "c", client=client)
+    with pytest.raises(DataError, match="169.254.169.254"):
+        store.preview("https://93.184.215.14/x.csv")
+    assert server.requests == ["https://93.184.215.14/x.csv"]
+
+
+def test_http_redirects_to_private_addresses_are_refused(tmp_path):
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(302, headers={"location": "http://127.0.0.1:9200/_cat/indices"})
+
+    client = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        follow_redirects=True,
+        event_hooks={"request": [tables.refuse_private_hosts]},
+    )
+    with pytest.raises(DataError, match="127.0.0.1"):
+        TableStore(tmp_path / "c", client=client).preview("https://93.184.215.14/x.csv")
+    assert seen == ["https://93.184.215.14/x.csv"]

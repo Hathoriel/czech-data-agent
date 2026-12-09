@@ -16,9 +16,11 @@ import contextlib
 import csv
 import gzip
 import hashlib
+import ipaddress
 import json
 import re
 import shutil
+import socket
 import threading
 import time
 import unicodedata
@@ -110,6 +112,24 @@ EXPORT_POLL_S = 5.0
 EXPORT_WAIT_S = 60.0
 MAX_FOLDERS = 12
 MAX_FOLDER_DEPTH = 2
+
+
+def _is_public(ip: str) -> bool:
+    addr = ipaddress.ip_address(ip.split("%", 1)[0])
+    return addr.is_global and not addr.is_multicast
+
+
+def refuse_private_hosts(request: httpx.Request) -> None:
+    """Every request, redirects included, must go to a public address. The catalog's URLs are
+    checked, but a redirect, a <meta refresh> or a folder listing could still point at
+    localhost or a cloud metadata service (169.254.169.254) from a hosted server."""
+    host = request.url.host
+    try:
+        infos = socket.getaddrinfo(host, request.url.port or 443, proto=socket.IPPROTO_TCP)
+    except (socket.gaierror, UnicodeError):
+        return  # unresolvable: the request itself will fail with a clear error
+    if not all(_is_public(info[4][0]) for info in infos):
+        raise DataError(f"refusing to fetch {host}: it is not a public internet address")
 
 
 def _common_folder(urls: list[str]) -> str:
@@ -525,6 +545,7 @@ class TableStore:
                 follow_redirects=True,
                 timeout=httpx.Timeout(30, read=60),
                 headers={"User-Agent": USER_AGENT},
+                event_hooks={"request": [refuse_private_hosts]},
             )
         return self._client
 
