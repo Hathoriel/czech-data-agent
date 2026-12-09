@@ -1,4 +1,4 @@
-# Czech Data Agent
+# <img src="assets/icon.png" alt="" width="40" height="40" align="top"> Czech Data Agent
 
 [![Glama score](https://glama.ai/mcp/servers/Hathoriel/czech-data-agent/badges/score.svg)](https://glama.ai/mcp/servers/Hathoriel/czech-data-agent)
 [![mcptry](https://mcptry.com/badge/io.github.Hathoriel/czech-open-data)](https://mcptry.com/servers/io.github.Hathoriel/czech-open-data)

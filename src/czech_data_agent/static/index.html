@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Czech Open Data MCP</title>
+<link rel="icon" type="image/png" href="https://mcp.czech-open-data.workers.dev/icon.png?v=2">
+<link rel="apple-touch-icon" href="https://mcp.czech-open-data.workers.dev/icon.png?v=2">
 <style>
   :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#5f6368; --bg:#fafaf8; --card:#fff; --line:#e4e2dc; --accent:#11457e; }
   @media (prefers-color-scheme: dark) { :root { --fg:#ececec; --muted:#a0a4a8; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7fb0ff; } }
@@ -25,11 +27,13 @@
   .ask div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
   .note { color: var(--muted); font-size: .9rem; }
   a { color: var(--accent); }
+  h1 { display:flex; align-items:center; gap:14px; }
+  h1 img { width:48px; height:48px; border-radius:10px; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Czech Open Data MCP</h1>
+  <h1><img src="https://mcp.czech-open-data.workers.dev/icon.png?v=2" alt="">Czech Open Data MCP</h1>
   <p class="lead">Your AI assistant gets first-hand access to ~30 000 Czech public datasets from
   <a href="https://data.gov.cz">data.gov.cz</a>: it finds the right data, downloads it, computes
   the answer with SQL and cites the source. Free.</p>
