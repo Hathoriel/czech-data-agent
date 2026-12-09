@@ -105,8 +105,22 @@ def index(model: str = typer.Option(DEFAULT_MODEL, help="Hugging Face embedding 
 
 
 @app.command()
-def refresh(force: bool = typer.Option(False, help="Rebuild even if the catalog is unchanged.")):
+def refresh(
+    force: bool = typer.Option(False, help="Rebuild even if the catalog is unchanged."),
+    hosted: bool = typer.Option(
+        False, help="Run it on the public server now instead of here (it also runs nightly)."
+    ),
+):
     """Rebuild everything if data.gov.cz has published a newer catalog. Safe to run from cron."""
+    if hosted:
+        import subprocess
+
+        call = (
+            "import modal; f = modal.Function.from_name('czech-open-data', 'refresh_data'); "
+            f"print(f.remote(force={force}))"
+        )
+        subprocess.run(["uvx", "--with", "modal", "python", "-c", call], check=True)
+        return
     paths = Paths()
     current = _read_info(paths).get("catalog_published_at")
     latest = published_at()
@@ -183,23 +197,20 @@ DATA_FILES = [
 
 @app.command()
 def publish(
+    code_ref: str = typer.Option("", help="Git commit to deploy (default: HEAD, must be pushed)."),
+    upload_data: bool = typer.Option(
+        False, help="Also upload the local index to the Hugging Face dataset (`hf auth login`)."
+    ),
     dataset: str = typer.Option(
         "Hathoriel/czech-data-agent-index", help="Hugging Face dataset for the prebuilt index."
     ),
-    code_ref: str = typer.Option("", help="Git commit to deploy (default: HEAD, must be pushed)."),
 ) -> None:
-    """Upload the index to a Hugging Face dataset (`hf auth login`) and deploy the public server
-    on Modal (`modal token new`) with that index and the given commit."""
+    """Deploy the public server on Modal (`modal token new`) with the given commit. The server
+    refreshes its own data every night, so this is needed only when the code changes."""
     import os
     import subprocess
     from pathlib import Path
 
-    from huggingface_hub import HfApi
-
-    paths = Paths()
-    missing = [f for f in DATA_FILES if "*" not in f and not (paths.root / f).exists()]
-    if missing:
-        raise typer.BadParameter(f"build these first: {', '.join(missing)}")
     root = Path(__file__).resolve().parents[2]
     ref = code_ref or subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True)
     ref = ref.strip()
@@ -209,18 +220,27 @@ def publish(
     if not pushed:
         raise typer.BadParameter(f"commit {ref[:8]} is not pushed to GitHub yet")
 
-    api = HfApi()
-    api.create_repo(dataset, repo_type="dataset", exist_ok=True)
-    data = api.upload_folder(
-        repo_id=dataset,
-        repo_type="dataset",
-        folder_path=paths.root,
-        allow_patterns=DATA_FILES,
-        delete_patterns=["chroma/**"],  # an old index must not mix with the new one
-        commit_message=f"Index of {_read_info(paths).get('catalog_published_at', '?')}",
-    )
-    typer.echo(f"Data: {dataset} @ {data.oid[:8]}")
-    env = {**os.environ, "CODE_REF": ref, "DATA_REF": data.oid, "DATASET": dataset}
+    data_ref = "main"
+    if upload_data:
+        from huggingface_hub import HfApi
+
+        paths = Paths()
+        missing = [f for f in DATA_FILES if "*" not in f and not (paths.root / f).exists()]
+        if missing:
+            raise typer.BadParameter(f"build these first: {', '.join(missing)}")
+        api = HfApi()
+        api.create_repo(dataset, repo_type="dataset", exist_ok=True)
+        data = api.upload_folder(
+            repo_id=dataset,
+            repo_type="dataset",
+            folder_path=paths.root,
+            allow_patterns=DATA_FILES,
+            delete_patterns=["chroma/**"],  # an old index must not mix with the new one
+            commit_message=f"Index of {_read_info(paths).get('catalog_published_at', '?')}",
+        )
+        data_ref = data.oid
+        typer.echo(f"Data: {dataset} @ {data_ref[:8]}")
+    env = {**os.environ, "CODE_REF": ref, "DATA_REF": data_ref, "DATASET": dataset}
     subprocess.run(["uvx", "modal", "deploy", "deploy/modal_app.py"], cwd=root, env=env, check=True)
 
 
