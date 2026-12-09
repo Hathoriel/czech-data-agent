@@ -174,6 +174,8 @@ uv run ruff check . && uv run ruff format .
 ```
 
 Tests use a small TriG fixture and a deterministic stand-in embedder, so they run in under a second without downloading a model.
+`CZECH_DATA_AGENT_LIVE=1 uv run pytest tests/live` runs the main flows against the real catalog and
+sources through an MCP client; run it before publishing a build.
 
 ## Data licence
 
