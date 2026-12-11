@@ -6,16 +6,18 @@
 #
 # Each run: makes sure the network exists (VCN, internet gateway, public subnet, ports 22/80/443
 # open), then tries every availability domain at 2 OCPU / 12 GB, then 1 OCPU / 6 GB (both
-# Always Free). On success it writes the address to deploy/oracle/.env, shows a notification
+# Always Free). On success it writes the address to oracle.env in STATE (outside ~/Documents,
+# which launchd jobs may not touch; the CLI reads it there too), shows a notification
 # and removes its own launchd job.
 set -euo pipefail
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 export SUPPRESS_LABEL_WARNING=True
-cd "$(dirname "$0")/../.."
 NAME=czech-open-data
 PUBKEY="${PUBKEY:-$HOME/.ssh/id_ed25519.pub}"
 LABEL=cz.czech-open-data.oracle-retry
-ENV_FILE=deploy/oracle/.env
+STATE="$HOME/Library/Application Support/czech-open-data"
+mkdir -p "$STATE"
+ENV_FILE="$STATE/oracle.env"
 log() { echo "$(date '+%F %T') $*"; }
 
 done_job() {
@@ -64,7 +66,7 @@ ads=$(oci iam availability-domain list -c "$T" --query 'data[].name' --raw-outpu
 
 for size in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}'; do
   for ad in $ads; do
-    if out=$(oci compute instance launch -c "$T" --availability-domain "$ad" --display-name $NAME \
+    if out=$(oci compute instance launch --no-retry -c "$T" --availability-domain "$ad" --display-name $NAME \
         --shape VM.Standard.A1.Flex --shape-config "$size" --image-id "$image" --subnet-id "$subnet" \
         --assign-public-ip true --boot-volume-size-in-gbs 100 --ssh-authorized-keys-file "$PUBKEY" \
         --wait-for-state RUNNING --max-wait-seconds 900 --query 'data.id' --raw-output 2>&1); then
@@ -81,6 +83,7 @@ for size in '{"ocpus":2,"memoryInGBs":12}' '{"ocpus":1,"memoryInGBs":6}'; do
     fi
     reason=$(echo "$out" | grep -o '"message": "[^"]*' | head -1 | cut -c13-)
     log "no luck: $size in ${ad##*:}: ${reason:-$(echo "$out" | tail -1)}"
+    sleep 15  # faster tries get "Too many requests for the tenant"
   done
 done
 exit 0

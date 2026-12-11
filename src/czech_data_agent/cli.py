@@ -228,17 +228,22 @@ def warm(
 def _oracle_host() -> str:
     """user@host of the always-on server on Oracle Cloud (deploy/oracle), or "" when there is
     none: then Modal is the only public server. From CZECH_DATA_AGENT_ORACLE_HOST, else from
-    deploy/oracle/.env (git-ignored, written by deploy/oracle/wizard.sh)."""
+    deploy/oracle/.env (git-ignored, written by deploy/oracle/wizard.sh) or the retry job's
+    oracle.env in ~/Library/Application Support/czech-open-data."""
     import os
 
     key = "CZECH_DATA_AGENT_ORACLE_HOST"
     if value := os.environ.get(key):
         return value
-    env = Path(__file__).resolve().parents[2] / "deploy" / "oracle" / ".env"
-    for line in env.read_text().splitlines() if env.exists() else []:
-        name, _, value = line.partition("=")
-        if name.strip() == key:
-            return value.strip().strip("'\"")
+    files = [
+        Path(__file__).resolve().parents[2] / "deploy" / "oracle" / ".env",
+        Path.home() / "Library" / "Application Support" / "czech-open-data" / "oracle.env",
+    ]
+    for env in files:
+        for line in env.read_text().splitlines() if env.exists() else []:
+            name, _, value = line.partition("=")
+            if name.strip() == key:
+                return value.strip().strip("'\"")
     return ""
 
 
