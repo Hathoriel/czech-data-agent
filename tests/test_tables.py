@@ -181,7 +181,12 @@ def test_service_only_fetches_urls_listed_in_the_catalog(paths, embedder, server
         ("ZIP", "https://x.test/rodicky.csv.gz", None, "table"),
         ("ZIP", "https://x.test/doc/opendatast96/pt/x.zip", None, "xml"),
         ("ZIP", "https://x.test/export.zip", None, "archive"),
-        ("JSON", "https://x.test/arcgis/rest/services/x/FeatureServer", None, "api"),
+        ("JSON", "https://x.test/arcgis/rest/services/x/FeatureServer", None, "geo"),
+        (None, "https://x.test/arcgis/rest/services/x/MapServer/3", None, "geo"),
+        (None, None, "https://x.test/arcgis/services/x/MapServer/WFSServer?service=WFS", "api"),
+        ("SHP", "https://x.test/as/Hosted/RSO/FeatureServer/26/shp.zip", None, "geo"),
+        ("ZIP", None, "https://opendata.plzen.eu/public/opendata/download-file/68", "archive"),
+        ("JSON", None, "https://x.test/public/opendata/sensor-data/1", "api"),
         (None, None, "https://x.test/api/v1/report", "api"),
         ("http://www.iana.org/assignments/media-types/text/csv", "https://x.test/d", None, "table"),
         ("PDF", "https://x.test/a.pdf", None, "document"),
@@ -234,4 +239,98 @@ def test_commas_inside_a_quoted_header_do_not_decide_the_delimiter(store, server
     assert [c.name for c in table.columns] == [
         "Ukazatel (tis. Kč, bez DPH, běžné, kapitálové)",
         "Rok",
+    ]
+
+
+def test_code_list_columns_list_their_values_and_where_the_total_is(store, server):
+    rows = ["Ukazatel,Pohlaví,Území,Hodnota"]
+    for i in range(40):
+        for sex in ("Celkem", "muž", "žena"):
+            rows.append(f"Počet obyvatel,{sex},Obec {i},{i}")
+    server.files["https://x.test/oby.csv"] = ("\n".join(rows) + "\n").encode()
+    [table] = store.preview("https://x.test/oby.csv").tables
+    values = {c.name: c.values for c in table.columns}
+    assert values["Pohlaví"] == ["Celkem", "muž", "žena"]
+    assert values["Ukazatel"] == ["Počet obyvatel"]
+    assert values["Území"] is None  # 40 places: not a code list
+    assert values["Hodnota"] is None
+    [hint] = table.hints
+    assert hint.startswith("\"Pohlaví\" = 'Celkem' is the total")
+
+
+def test_profiles_carry_code_values(service):
+    from czech_data_agent.profiles import _column
+    from czech_data_agent.tables import Column
+
+    assert _column(Column(name="Pohlaví", type="VARCHAR", values=["Celkem", "muž"])) == (
+        "Pohlaví VARCHAR = Celkem | muž"
+    )
+
+
+def test_a_cold_store_copies_a_warm_copy_instead_of_downloading(tmp_path, server):
+    server.files["https://x.test/a.csv"] = b"a,b\n1,2\n"
+    client = httpx.Client(transport=httpx.MockTransport(server))
+    builder = TableStore(tmp_path / "build", client=client)
+    assert builder.export_seed("https://x.test/a.csv", tmp_path / "warm") > 0
+    served = len(server.requests)
+    cold = TableStore(tmp_path / "cache", client=client, seed=tmp_path / "warm")
+    assert cold.query("https://x.test/a.csv", "SELECT b FROM data").rows == [[2]]
+    assert len(server.requests) == served  # nothing downloaded
+
+
+ELECTION_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<VYSLEDKY xmlns="http://www.volby.cz/ps/">
+ <KRAJ CIS_KRAJ="1" NAZ_KRAJ="Praha">
+  <STRANA KSTRANA="1" NAZ_STR="Strana A"><HODNOTY_STRANA HLASY="1200" PROC_HLASU="12,5"/></STRANA>
+  <STRANA KSTRANA="2" NAZ_STR="Strana B"><HODNOTY_STRANA HLASY="800" PROC_HLASU="8,1"/></STRANA>
+ </KRAJ>
+ <KRAJ CIS_KRAJ="2" NAZ_KRAJ="Středočeský">
+  <STRANA KSTRANA="1" NAZ_STR="Strana A"><HODNOTY_STRANA HLASY="900" PROC_HLASU="10,0"/></STRANA>
+ </KRAJ>
+</VYSLEDKY>"""
+
+
+def test_xml_records_become_rows_with_the_attributes_around_them(store, server):
+    server.files["https://x.test/volby.xml"] = ELECTION_XML.encode()
+    [table] = store.preview("https://x.test/volby.xml").tables
+    assert table.rows == 3 and table.read_as == "XML, one row per <VYSLEDKY/KRAJ/STRANA>"
+    out = store.query(
+        "https://x.test/volby.xml",
+        "SELECT KRAJ_NAZ_KRAJ, sum(HODNOTY_STRANA_HLASY) FROM data GROUP BY 1 ORDER BY 1",
+    )
+    assert out.rows == [["Praha", 2000], ["Středočeský", 900]]
+    pct = store.query("https://x.test/volby.xml", "SELECT max(HODNOTY_STRANA_PROC_HLASU) FROM data")
+    assert pct.rows == [[12.5]]
+
+
+def test_xml_beside_a_table_is_left_out_as_metadata(store, server):
+    server.files["https://x.test/z.zip"] = zip_bytes(
+        {"data.csv": b"a,b\n1,2\n", "meta.xml": ELECTION_XML.encode()}
+    )
+    preview = store.preview("https://x.test/z.zip")
+    assert [t.name for t in preview.tables] == ["data_table"]
+    assert any("metadata" in s for s in preview.skipped_files)
+
+
+GEOJSON = """{"type": "FeatureCollection",
+ "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::5514"}},
+ "features": [
+  {"type": "Feature", "properties": {"nazev": "Park", "druh": "park"}, "geometry": {"type":
+   "Polygon", "coordinates": [[[-598000, -1160000], [-597900, -1160000], [-597900, -1159900],
+   [-598000, -1159900], [-598000, -1160000]]]}},
+  {"type": "Feature", "properties": {"nazev": "Lavička", "druh": "mobiliář"},
+   "geometry": {"type": "Point", "coordinates": [-597950, -1159950]}}]}"""
+
+
+def test_map_features_get_their_centre_area_and_attributes(store, server):
+    server.files["https://x.test/parky.geojson"] = GEOJSON.encode()
+    [table] = store.preview("https://x.test/parky.geojson").tables
+    assert "EPSG:5514" in table.read_as
+    out = store.query(
+        "https://x.test/parky.geojson",
+        "SELECT nazev, geometry_type, area_m2, round(lon, 2), round(lat, 2) FROM data ORDER BY 1",
+    )
+    assert out.rows == [
+        ["Lavička", "POINT", None, 16.61, 49.2],
+        ["Park", "POLYGON", 10000.0, 16.61, 49.2],
     ]

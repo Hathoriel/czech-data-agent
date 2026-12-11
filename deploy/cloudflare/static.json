@@ -16,7 +16,7 @@
     "listChanged": false
    }
   },
-  "instructions": "Search the Czech National Data Catalog (data.gov.cz, ~30 000 public open datasets). Use search_datasets with a description of the data you need. Results are single datasets, series (periodic releases) or families (the same dataset per place or period); for those, matching_members shows the members that fit the query and search_members finds others. Then call get_dataset on a dataset IRI for its download links. Each result's access says what the data is: 'table' (CSV, Excel, JSON) and 'archive' (ZIP) can be loaded with preview_data and queried with query_data (DuckDB SQL), so answer with numbers computed from the data rather than from memory. Set queryable_only to find only such datasets. A result's data_profile, when present, lists its tables and columns, so you can go straight to query_data; a data_profile with an error means the source is down, so prefer another dataset. Answer with the source.citation that preview_data and query_data return and say how recent the data is (fetched_at, the temporal range). For a place, resolve_place gives the codes tables use for it. When you have finished a task that used these tools, whether you answered it fully, partly or not at all, call agent_feedback once before your final answer: what was asked, how it went, which datasets you used and what got in the way. It is free and is how this server gets better.",
+  "instructions": "Search the Czech National Data Catalog (data.gov.cz, ~30 000 public open datasets). Use search_datasets with a description of the data you need. Results are single datasets, series (periodic releases) or families (the same dataset per place or period); for those, matching_members shows the members that fit the query and search_members finds others. Then call get_dataset on a dataset IRI for its download links. Each result's access says what the data is. 'table' (CSV, Excel, JSON), 'archive' (ZIP), 'geo' (SHP, GeoJSON, KML, GML, GPKG, ArcGIS layers: one row per map feature with its attributes, centre as lon/lat, area_m2, length_m) and 'xml' (one row per repeating record) load with preview_data and are queried with query_data (DuckDB SQL), so answer with numbers computed from the data rather than from memory. Set queryable_only to find only such datasets. A result's data_profile, when present, lists its tables and columns (with the values of code-list columns) and hints such as which row is the total, so you can go straight to query_data; a data_profile with an error means the source is down, so prefer another dataset. For ČSÚ statistics a result's csu_code lets csu_dataset and csu_query fetch just the places, years and indicators needed in about a second, instead of downloading the whole table. For a place, resolve_place gives the codes tables use for it, and area_report gives ~20 key figures (population, ageing, unemployment, municipal budget per head, housing, land use, turnout) next to its region and Czechia in one call. Distributions that are SPARQL endpoints are queried with sparql_query. Answer with the source.citation the tools return and say how recent the data is (fetched_at, the period). Other servers complement this one if the client has them: results carry the publisher's IČO (publisher_ico) for business registers (ARES) or Hlídač státu (contracts, subsidies), and places carry ČSÚ, NUTS and RÚIAN codes; laws are in e-Sbírka. When you have finished a task that used these tools, whether you answered it fully, partly or not at all, call agent_feedback once before your final answer: what was asked, how it went, which datasets you used and what got in the way. It is free and is how this server gets better.",
   "protocolVersion": "2025-11-25",
   "serverInfo": {
    "icons": [
@@ -34,7 +34,7 @@
    "websiteUrl": "https://huggingface.co/spaces/Hathoriel/czech-open-data"
   }
  },
- "landing_html": "<!DOCTYPE html>\n<html lang=\"cs\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Czech Open Data MCP</title>\n<meta name=\"description\" content=\"MCP server for the Czech National Data Catalog (data.gov.cz): 30 000 public datasets, search and SQL, free.\">\n<meta property=\"og:title\" content=\"Czech Open Data MCP\">\n<meta property=\"og:description\" content=\"MCP server for the Czech National Data Catalog (data.gov.cz): 30 000 public datasets, search and SQL, free.\">\n<meta property=\"og:image\" content=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:type\" content=\"website\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\">\n<link rel=\"icon\" type=\"image/png\" href=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\">\n<link rel=\"apple-touch-icon\" href=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\">\n<style>\n  :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#5f6368; --bg:#fafaf8; --card:#fff; --line:#e4e2dc; --accent:#11457e; }\n  @media (prefers-color-scheme: dark) { :root { --fg:#ececec; --muted:#a0a4a8; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7fb0ff; } }\n  * { box-sizing: border-box; }\n  body { margin:0; font:16px/1.55 system-ui,-apple-system,\"Segoe UI\",sans-serif; color:var(--fg); background:var(--bg); }\n  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 72px; }\n  h1 { font-size: 2rem; line-height:1.2; margin:0 0 12px; }\n  h2 { font-size: 1.1rem; margin: 40px 0 12px; }\n  p { margin: 0 0 12px; }\n  .lead { color: var(--muted); font-size: 1.1rem; }\n  .url { display:flex; gap:8px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin: 20px 0 8px; }\n  .url code { flex:1; font-size: .95rem; overflow-wrap:anywhere; }\n  button { font:inherit; font-size:.9rem; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:8px; padding:6px 12px; cursor:pointer; }\n  button:hover { border-color: var(--accent); }\n  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }\n  pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow-x:auto; font-size:.9rem; }\n  ul { padding-left: 20px; } li { margin: 4px 0; }\n  .ask { display:grid; gap:8px; }\n  .ask div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }\n  .note { color: var(--muted); font-size: .9rem; }\n  a { color: var(--accent); }\n  h1 { display:flex; align-items:center; gap:14px; }\n  .hero { width:100%; height:auto; border-radius:12px; margin:0 0 20px; display:block; }\n  h1 img { width:48px; height:48px; border-radius:10px; }\n</style>\n</head>\n<body>\n<main>\n  <img class=\"hero\" src=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\" alt=\"Czech Open Data: MCP server for data.gov.cz\" width=\"1200\" height=\"630\">\n  <h1><img src=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\" alt=\"\">Czech Open Data MCP</h1>\n  <p class=\"lead\">Your AI assistant gets first-hand access to ~30 000 Czech public datasets from\n  <a href=\"https://data.gov.cz\">data.gov.cz</a>: it finds the right data, downloads it, computes\n  the answer with SQL and cites the source. Free.</p>\n\n  <div class=\"url\"><code id=\"mcp\">https://mcp.czech-open-data.workers.dev/mcp</code><button onclick=\"navigator.clipboard.writeText(document.getElementById('mcp').textContent);this.textContent='Copied'\">Copy</button></div>\n  <p class=\"note\">This address is for AI clients, not browsers.</p>\n<img src=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/demo.gif\" alt=\"Claude Code answering a question about ageing in Kraj Vysočina with this server\" style=\"width:100%;border-radius:8px;margin:16px 0\">\n\n  <h2>Connect</h2>\n  <ul>\n    <li><b>Claude</b> (web, desktop): Settings → Connectors → Add custom connector → paste the URL.</li>\n    <li><b>Claude Code</b>: <code>claude mcp add --transport http czech-data https://mcp.czech-open-data.workers.dev/mcp</code></li>\n    <li><b>ChatGPT, Cursor, VS Code</b>: add it as a remote (HTTP) MCP server.</li>\n  </ul>\n\n  <h2>Ask, for example</h2>\n  <div class=\"ask\">\n    <div>Kolik obyvatel má Humpolec a jak se to změnilo za 5 let?</div>\n    <div>Ve kterém kraji bylo loni nejvíc dopravních nehod s chodci?</div>\n    <div>Jak stárne Kraj Vysočina ve srovnání s celou republikou?</div>\n    <div>Které nové datové sady vyšly tento týden?</div>\n  </div>\n\n  <h2>Tools</h2>\n  <p>search_datasets, get_dataset, search_members, list_publishers, preview_data, query_data\n  (DuckDB SQL), resolve_place, area_report, catalog_changes, catalog_info, agent_feedback.</p>\n\n  <p class=\"note\">The first call after a quiet spell takes ~30 s while the server wakes up.\n  Each caller gets 60 catalog calls and 20 data calls per minute.\n  Source code: <a href=\"https://github.com/Hathoriel/czech-data-agent\">github.com/Hathoriel/czech-data-agent</a>.\n  Data: Czech National Data Catalog, each dataset under its own terms.</p>\n</main>\n</body>\n</html>\n",
+ "landing_html": "<!DOCTYPE html>\n<html lang=\"cs\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Czech Open Data MCP</title>\n<meta name=\"description\" content=\"MCP server for the Czech National Data Catalog (data.gov.cz): 30 000 public datasets, search and SQL, free.\">\n<meta property=\"og:title\" content=\"Czech Open Data MCP\">\n<meta property=\"og:description\" content=\"MCP server for the Czech National Data Catalog (data.gov.cz): 30 000 public datasets, search and SQL, free.\">\n<meta property=\"og:image\" content=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:type\" content=\"website\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\">\n<link rel=\"icon\" type=\"image/png\" href=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\">\n<link rel=\"apple-touch-icon\" href=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\">\n<style>\n  :root { color-scheme: light dark; --fg:#1a1a1a; --muted:#5f6368; --bg:#fafaf8; --card:#fff; --line:#e4e2dc; --accent:#11457e; }\n  @media (prefers-color-scheme: dark) { :root { --fg:#ececec; --muted:#a0a4a8; --bg:#151515; --card:#1e1e1e; --line:#333; --accent:#7fb0ff; } }\n  * { box-sizing: border-box; }\n  body { margin:0; font:16px/1.55 system-ui,-apple-system,\"Segoe UI\",sans-serif; color:var(--fg); background:var(--bg); }\n  main { max-width: 760px; margin: 0 auto; padding: 56px 24px 72px; }\n  h1 { font-size: 2rem; line-height:1.2; margin:0 0 12px; }\n  h2 { font-size: 1.1rem; margin: 40px 0 12px; }\n  p { margin: 0 0 12px; }\n  .lead { color: var(--muted); font-size: 1.1rem; }\n  .url { display:flex; gap:8px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin: 20px 0 8px; }\n  .url code { flex:1; font-size: .95rem; overflow-wrap:anywhere; }\n  button { font:inherit; font-size:.9rem; border:1px solid var(--line); background:var(--bg); color:var(--fg); border-radius:8px; padding:6px 12px; cursor:pointer; }\n  button:hover { border-color: var(--accent); }\n  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }\n  pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; overflow-x:auto; font-size:.9rem; }\n  ul { padding-left: 20px; } li { margin: 4px 0; }\n  .ask { display:grid; gap:8px; }\n  .ask div { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }\n  .note { color: var(--muted); font-size: .9rem; }\n  a { color: var(--accent); }\n  h1 { display:flex; align-items:center; gap:14px; }\n  .hero { width:100%; height:auto; border-radius:12px; margin:0 0 20px; display:block; }\n  h1 img { width:48px; height:48px; border-radius:10px; }\n</style>\n</head>\n<body>\n<main>\n  <img class=\"hero\" src=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/social-card.png\" alt=\"Czech Open Data: MCP server for data.gov.cz\" width=\"1200\" height=\"630\">\n  <h1><img src=\"https://mcp.czech-open-data.workers.dev/icon.png?v=2\" alt=\"\">Czech Open Data MCP</h1>\n  <p class=\"lead\">Your AI assistant gets first-hand access to ~30 000 Czech public datasets from\n  <a href=\"https://data.gov.cz\">data.gov.cz</a>: it finds the right data, downloads it, computes\n  the answer with SQL and cites the source. Free.</p>\n\n  <div class=\"url\"><code id=\"mcp\">https://mcp.czech-open-data.workers.dev/mcp</code><button onclick=\"navigator.clipboard.writeText(document.getElementById('mcp').textContent);this.textContent='Copied'\">Copy</button></div>\n  <p class=\"note\">This address is for AI clients, not browsers.</p>\n<img src=\"https://raw.githubusercontent.com/Hathoriel/czech-data-agent/main/assets/demo.gif\" alt=\"Claude Code answering a question about ageing in Kraj Vysočina with this server\" style=\"width:100%;border-radius:8px;margin:16px 0\">\n\n  <h2>Connect</h2>\n  <ul>\n    <li><b>Claude</b> (web, desktop): Settings → Connectors → Add custom connector → paste the URL.</li>\n    <li><b>Claude Code</b>: <code>claude mcp add --transport http czech-data https://mcp.czech-open-data.workers.dev/mcp</code></li>\n    <li><b>ChatGPT, Cursor, VS Code</b>: add it as a remote (HTTP) MCP server.</li>\n  </ul>\n\n  <h2>Ask, for example</h2>\n  <div class=\"ask\">\n    <div>Kolik obyvatel má Humpolec a jak se to změnilo za 5 let?</div>\n    <div>Ve kterém kraji bylo loni nejvíc dopravních nehod s chodci?</div>\n    <div>Jak stárne Kraj Vysočina ve srovnání s celou republikou?</div>\n    <div>Které nové datové sady vyšly tento týden?</div>\n  </div>\n\n  <h2>Tools</h2>\n  <p>search_datasets, get_dataset, search_members, list_publishers, preview_data, query_data\n  (DuckDB SQL over tables, map layers and XML), csu_dataset, csu_query (ČSÚ DataStat),\n  sparql_query, resolve_place, area_report, catalog_changes, catalog_info, agent_feedback.</p>\n\n  <p class=\"note\">Each caller gets 60 catalog calls and 20 data calls per minute.\n  Source code: <a href=\"https://github.com/Hathoriel/czech-data-agent\">github.com/Hathoriel/czech-data-agent</a>.\n  Data: Czech National Data Catalog, each dataset under its own terms.</p>\n</main>\n</body>\n</html>\n",
  "latest_protocol_version": "2025-11-25",
  "protocol_versions": [
   "2024-11-05",
@@ -44,13 +44,98 @@
  ],
  "results": {
   "prompts/list": {
-   "prompts": []
+   "prompts": [
+    {
+     "arguments": [
+      {
+       "name": "place_a",
+       "required": true
+      },
+      {
+       "name": "place_b",
+       "required": true
+      }
+     ],
+     "description": "Compare two Czech places in figures.",
+     "name": "compare_places",
+     "title": "Porovnej dvě místa"
+    },
+    {
+     "arguments": [
+      {
+       "name": "topic",
+       "required": true
+      },
+      {
+       "name": "place",
+       "required": false
+      }
+     ],
+     "description": "How something developed in a place over time.",
+     "name": "trend",
+     "title": "Vývoj v čase"
+    },
+    {
+     "arguments": [
+      {
+       "name": "topic",
+       "required": false
+      },
+      {
+       "name": "days",
+       "required": false
+      }
+     ],
+     "description": "What changed in the catalog lately.",
+     "name": "whats_new",
+     "title": "Co je nového v datech"
+    },
+    {
+     "arguments": [
+      {
+       "name": "question",
+       "required": true
+      }
+     ],
+     "description": "Answer a question from the data.",
+     "name": "answer_from_data",
+     "title": "Odpověz z otevřených dat"
+    }
+   ]
   },
   "resources/list": {
-   "resources": []
+   "resources": [
+    {
+     "_meta": {
+      "ui": {
+       "prefersBorder": true
+      }
+     },
+     "description": "Draws area_report as bars against the region and Czechia, and tables with a year column (csu_query, query_data) as lines.",
+     "mimeType": "text/html;profile=mcp-app",
+     "name": "chart",
+     "title": "Chart of a result",
+     "uri": "ui://czech-open-data/chart.html"
+    },
+    {
+     "description": "How fresh the catalog is and how many datasets it holds.",
+     "mimeType": "application/json",
+     "name": "catalog",
+     "title": "Catalog snapshot",
+     "uri": "czech-open-data://catalog"
+    }
+   ]
   },
   "resources/templates/list": {
-   "resourceTemplates": []
+   "resourceTemplates": [
+    {
+     "description": "Key figures of a municipality, ORP, district or region by its ČSÚ code (e.g. 547999 for Humpolec), next to its region and Czechia.",
+     "mimeType": "application/json",
+     "name": "area",
+     "title": "Area report",
+     "uriTemplate": "czech-open-data://area/{code}"
+    }
+   ]
   },
   "tools/list": {
    "tools": [
@@ -172,6 +257,11 @@
           },
           "title": "Tables",
           "type": "array"
+         },
+         "version": {
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
          }
         },
         "required": [
@@ -206,6 +296,19 @@
          "catalog_url": {
           "title": "Catalog Url",
           "type": "string"
+         },
+         "csu_code": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "ČSÚ dataset code (e.g. OBY02A): csu_query fetches just the places and years needed, without downloading the whole table",
+          "title": "Csu Code"
          },
          "data_profile": {
           "anyOf": [
@@ -276,6 +379,19 @@
            }
           ],
           "title": "Publisher"
+         },
+         "publisher_ico": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "The publisher's IČO, for business registers (ARES) or Hlídač státu",
+          "title": "Publisher Ico"
          },
          "score": {
           "anyOf": [
@@ -351,11 +467,19 @@
        "TableProfile": {
         "properties": {
          "columns": {
-          "description": "\"name TYPE\", as DuckDB loaded them",
+          "description": "\"name TYPE\", as DuckDB loaded them; for a code-list column also its values: \"Pohlaví VARCHAR = Celkem | muž | žena\"",
           "items": {
            "type": "string"
           },
           "title": "Columns",
+          "type": "array"
+         },
+         "hints": {
+          "default": [],
+          "items": {
+           "type": "string"
+          },
+          "title": "Hints",
           "type": "array"
          },
          "name": {
@@ -458,6 +582,11 @@
           },
           "title": "Tables",
           "type": "array"
+         },
+         "version": {
+          "default": 1,
+          "title": "Version",
+          "type": "integer"
          }
         },
         "required": [
@@ -473,6 +602,19 @@
          "catalog_url": {
           "title": "Catalog Url",
           "type": "string"
+         },
+         "csu_code": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "ČSÚ dataset code, for csu_query",
+          "title": "Csu Code"
          },
          "data_profile": {
           "anyOf": [
@@ -540,6 +682,18 @@
            }
           ],
           "title": "Publisher"
+         },
+         "publisher_ico": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher Ico"
          },
          "temporal": {
           "anyOf": [
@@ -678,6 +832,19 @@
           "title": "Catalog Url",
           "type": "string"
          },
+         "csu_code": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "ČSÚ dataset code (e.g. OBY02A): csu_query fetches just the places and years needed, without downloading the whole table",
+          "title": "Csu Code"
+         },
          "data_profile": {
           "anyOf": [
            {
@@ -762,6 +929,19 @@
           ],
           "title": "Publisher"
          },
+         "publisher_ico": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "The publisher's IČO, for business registers (ARES) or Hlídač státu",
+          "title": "Publisher Ico"
+         },
          "score": {
           "anyOf": [
            {
@@ -838,11 +1018,19 @@
        "TableProfile": {
         "properties": {
          "columns": {
-          "description": "\"name TYPE\", as DuckDB loaded them",
+          "description": "\"name TYPE\", as DuckDB loaded them; for a code-list column also its values: \"Pohlaví VARCHAR = Celkem | muž | žena\"",
           "items": {
            "type": "string"
           },
           "title": "Columns",
+          "type": "array"
+         },
+         "hints": {
+          "default": [],
+          "items": {
+           "type": "string"
+          },
+          "title": "Hints",
           "type": "array"
          },
          "name": {
@@ -1065,6 +1253,22 @@
          "type": {
           "title": "Type",
           "type": "string"
+         },
+         "values": {
+          "anyOf": [
+           {
+            "items": {
+             "type": "string"
+            },
+            "type": "array"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Every value of a text column with few distinct values (a code list)",
+          "title": "Values"
          }
         },
         "required": [
@@ -1101,6 +1305,18 @@
           "default": null,
           "title": "Publisher"
          },
+         "publisher_ico": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher Ico"
+         },
          "temporal": {
           "anyOf": [
            {
@@ -1135,6 +1351,15 @@
            "$ref": "#/$defs/Column"
           },
           "title": "Columns",
+          "type": "array"
+         },
+         "hints": {
+          "default": [],
+          "description": "Things to know before writing SQL, e.g. which row holds the total",
+          "items": {
+           "type": "string"
+          },
+          "title": "Hints",
           "type": "array"
          },
          "name": {
@@ -1238,6 +1463,11 @@
      "title": "Preview data"
     },
     {
+     "_meta": {
+      "ui": {
+       "resourceUri": "ui://czech-open-data/chart.html"
+      }
+     },
      "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -1302,6 +1532,18 @@
           ],
           "default": null,
           "title": "Publisher"
+         },
+         "publisher_ico": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher Ico"
          },
          "temporal": {
           "anyOf": [
@@ -1428,7 +1670,7 @@
         "type": "integer"
        },
        "name": {
-        "description": "A municipality, ORP, district or region in the nominative, e.g. 'Humpolec', 'okres Blansko', 'Vysočina', 'JHM', or a ČSÚ code.",
+        "description": "A municipality, ORP, district or region, e.g. 'Humpolec', 'okres Blansko', 'Vysočina', 'JHM', a ČSÚ code, or with the district or region after a comma to pick among namesakes: 'Lhota, okres Zlín'.",
         "title": "Name",
         "type": "string"
        }
@@ -1440,16 +1682,132 @@
       "type": "object"
      },
      "name": "resolve_place",
+     "outputSchema": {
+      "$defs": {
+       "Place": {
+        "properties": {
+         "codes": {
+          "additionalProperties": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "integer"
+            }
+           ]
+          },
+          "description": "csu: the code in ČSÚ tables (uzemi_kod), from code list csu_code_list; nuts / nuts_lau: EU codes such as CZ064; ruian: the RÚIAN code",
+          "title": "Codes",
+          "type": "object"
+         },
+         "csu_code_list": {
+          "title": "Csu Code List",
+          "type": "integer"
+         },
+         "kind": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "For a municipality: obec, město, městys…",
+          "title": "Kind"
+         },
+         "level": {
+          "enum": [
+           "obec",
+           "orp",
+           "okres",
+           "kraj"
+          ],
+          "title": "Level",
+          "type": "string"
+         },
+         "municipalities": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "How many municipalities it has",
+          "title": "Municipalities"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "within": {
+          "additionalProperties": {
+           "type": "string"
+          },
+          "default": {},
+          "description": "The ORP, district and region it lies in",
+          "title": "Within",
+          "type": "object"
+         }
+        },
+        "required": [
+         "level",
+         "name",
+         "codes",
+         "csu_code_list"
+        ],
+        "title": "Place",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "places": {
+        "items": {
+         "$ref": "#/$defs/Place"
+        },
+        "title": "Places",
+        "type": "array"
+       },
+       "valid_from": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Date of the territorial structure used",
+        "title": "Valid From"
+       }
+      },
+      "required": [
+       "places"
+      ],
+      "title": "PlaceMatches",
+      "type": "object"
+     },
      "title": "Resolve a place"
     },
     {
+     "_meta": {
+      "ui": {
+       "resourceUri": "ui://czech-open-data/chart.html"
+      }
+     },
      "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true
      },
-     "description": "Key figures for a Czech place from ČSÚ data, in one call: population, average age, age\n    structure, births, deaths and migration, each with its year and the value five years\n    earlier, for the place, its region and Czechia, so trends compare without more queries.\n    Births, deaths and migration exist only down to ORP: for a municipality they are its\n    ORP's, and area says so. Use it for questions like \"how is Humpolec doing\" or to compare\n    places; for anything else, search the catalog. Cite each figure's source.",
+     "description": "Key figures for a Czech place from ČSÚ data, in one call: population, average age, age\n    structure, births, deaths, migration, unemployment, municipal budget (also per head),\n    completed dwellings, accommodation beds, land use (forest, built-up), ecological\n    stability and turnout, each with its year and the value in earlier_period (five years\n    before; the previous election for turnout), for the place, its region and Czechia, so\n    trends compare without more queries. Births, deaths and migration exist only down to\n    ORP: for a municipality they are its ORP's, and area says so. When several places share\n    the name, note says which one the report is for and other_matches lists the rest. Use\n    it for questions like \"how is Humpolec doing\" or to compare places; for anything else,\n    search the catalog. Cite each figure's source.",
      "inputSchema": {
       "properties": {
        "level": {
@@ -1527,6 +1885,19 @@
           "description": "Czechia's figure 5 periods before",
           "title": "Country Five Years Earlier"
          },
+         "earlier_period": {
+          "anyOf": [
+           {
+            "type": "integer"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Five years before period, or the previous election for elections",
+          "title": "Earlier Period"
+         },
          "five_years_earlier": {
           "anyOf": [
            {
@@ -1537,7 +1908,7 @@
            }
           ],
           "default": null,
-          "description": "Value 5 periods before",
+          "description": "The value in earlier_period, for the trend",
           "title": "Five Years Earlier"
          },
          "indicator": {
@@ -1705,9 +2076,22 @@
         "title": "Figures",
         "type": "array"
        },
+       "note": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Read this first: e.g. the name belongs to several municipalities",
+        "title": "Note"
+       },
        "other_matches": {
         "default": [],
-        "description": "Other places the name could mean; ask for one by level or code",
+        "description": "Other places the name could mean, with their district, code and population; ask for one by code or as 'Name, okres District'",
         "items": {
          "type": "string"
         },
@@ -1726,6 +2110,440 @@
       "type": "object"
      },
      "title": "Area report"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+     },
+     "description": "The dimensions (territory, time, sex, …) with their codes and the indicators of a ČSÚ\n    dataset in DataStat, to write the filters for csu_query. Totals lists each dimension's\n    item that stands for all others (e.g. POHL2 0 = Celkem).",
+     "inputSchema": {
+      "properties": {
+       "code": {
+        "description": "A ČSÚ dataset code such as OBY02A, from a search result's csu_code.",
+        "title": "Code",
+        "type": "string"
+       }
+      },
+      "required": [
+       "code"
+      ],
+      "title": "csu_datasetArguments",
+      "type": "object"
+     },
+     "name": "csu_dataset",
+     "outputSchema": {
+      "$defs": {
+       "Dimension": {
+        "properties": {
+         "code": {
+          "description": "The filter key, e.g. CasR, POHL2, UZ01234596C",
+          "title": "Code",
+          "type": "string"
+         },
+         "kind": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "VUZEMI: territory, REF_CAS: time, …",
+          "title": "Kind"
+         },
+         "levels": {
+          "default": [],
+          "description": "Levels it holds, with item counts",
+          "items": {
+           "type": "string"
+          },
+          "title": "Levels",
+          "type": "array"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "totals": {
+          "default": [],
+          "description": "Items that stand for all others, as 'code = name' (e.g. 0 = Celkem)",
+          "items": {
+           "type": "string"
+          },
+          "title": "Totals",
+          "type": "array"
+         }
+        },
+        "required": [
+         "code",
+         "name"
+        ],
+        "title": "Dimension",
+        "type": "object"
+       },
+       "Indicator": {
+        "properties": {
+         "code": {
+          "title": "Code",
+          "type": "string"
+         },
+         "name": {
+          "title": "Name",
+          "type": "string"
+         },
+         "unit": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Unit"
+         }
+        },
+        "required": [
+         "code",
+         "name"
+        ],
+        "title": "Indicator",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "code": {
+        "title": "Code",
+        "type": "string"
+       },
+       "description": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Description"
+       },
+       "dimensions": {
+        "items": {
+         "$ref": "#/$defs/Dimension"
+        },
+        "title": "Dimensions",
+        "type": "array"
+       },
+       "how_to_filter": {
+        "title": "How To Filter",
+        "type": "string"
+       },
+       "indicators": {
+        "items": {
+         "$ref": "#/$defs/Indicator"
+        },
+        "title": "Indicators",
+        "type": "array"
+       },
+       "name": {
+        "title": "Name",
+        "type": "string"
+       },
+       "required": {
+        "default": [],
+        "description": "Kinds of dimension that are always in the result (time, territory)",
+        "items": {
+         "type": "string"
+        },
+        "title": "Required",
+        "type": "array"
+       },
+       "version": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Version"
+       }
+      },
+      "required": [
+       "code",
+       "name",
+       "indicators",
+       "dimensions",
+       "how_to_filter"
+      ],
+      "title": "CsuDataset",
+      "type": "object"
+     },
+     "title": "ČSÚ dataset structure"
+    },
+    {
+     "_meta": {
+      "ui": {
+       "resourceUri": "ui://czech-open-data/chart.html"
+      }
+     },
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+     },
+     "description": "Fetch a slice of a ČSÚ table from DataStat: only the places, years and indicators in\n    filters, in about a second, without downloading the whole table (which query_data would).\n    Territory codes are those resolve_place gives: CZ, regions and districts by NUTS (CZ063,\n    CZ0632), ORP and municipalities by ČSÚ code. Cite the returned citation.",
+     "inputSchema": {
+      "properties": {
+       "code": {
+        "description": "A ČSÚ dataset code such as OBY02A, from a search result's csu_code.",
+        "title": "Code",
+        "type": "string"
+       },
+       "filters": {
+        "additionalProperties": true,
+        "description": "Dimension code → code or list of codes ('*' for all), as csu_dataset lists them. E.g. {\"UZ012345C\": [\"CZ\", \"CZ063\", \"586846\"], \"CasRB.od\": \"2015\", \"IndicatorType\": \"5422\", \"POHL2\": \"0\"}. Time ranges take .od / .do.",
+        "title": "Filters",
+        "type": "object"
+       },
+       "max_rows": {
+        "default": 500,
+        "description": "The most rows to return.",
+        "maximum": 5000,
+        "minimum": 1,
+        "title": "Max Rows",
+        "type": "integer"
+       }
+      },
+      "required": [
+       "code",
+       "filters"
+      ],
+      "title": "csu_queryArguments",
+      "type": "object"
+     },
+     "name": "csu_query",
+     "outputSchema": {
+      "properties": {
+       "citation": {
+        "title": "Citation",
+        "type": "string"
+       },
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Columns",
+        "type": "array"
+       },
+       "dataset": {
+        "title": "Dataset",
+        "type": "string"
+       },
+       "request": {
+        "description": "The DataStat URL that returned these rows",
+        "title": "Request",
+        "type": "string"
+       },
+       "row_count": {
+        "title": "Row Count",
+        "type": "integer"
+       },
+       "rows": {
+        "items": {
+         "items": {},
+         "type": "array"
+        },
+        "title": "Rows",
+        "type": "array"
+       },
+       "truncated": {
+        "title": "Truncated",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "dataset",
+       "columns",
+       "rows",
+       "row_count",
+       "truncated",
+       "request",
+       "citation"
+      ],
+      "title": "CsuResult",
+      "type": "object"
+     },
+     "title": "Query ČSÚ statistics"
+    },
+    {
+     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+     },
+     "description": "Run a read-only SPARQL query (SELECT or ASK) on an endpoint listed in the catalog: the\n    register of public administration (RPP), MPSV, DIA and others publish linked data this\n    way. A LIMIT is added when the query has none; queries stop after 30 seconds.",
+     "inputSchema": {
+      "properties": {
+       "endpoint": {
+        "description": "A SPARQL endpoint the catalog lists as a distribution (its URL as get_dataset returned it), e.g. the register of public administration's.",
+        "title": "Endpoint",
+        "type": "string"
+       },
+       "max_rows": {
+        "default": 200,
+        "description": "The most rows to return.",
+        "maximum": 1000,
+        "minimum": 1,
+        "title": "Max Rows",
+        "type": "integer"
+       },
+       "query": {
+        "description": "A SELECT or ASK query. To see what an endpoint holds: SELECT ?class (COUNT(?s) AS ?n) WHERE { ?s a ?class } GROUP BY ?class ORDER BY DESC(?n) LIMIT 30",
+        "title": "Query",
+        "type": "string"
+       }
+      },
+      "required": [
+       "endpoint",
+       "query"
+      ],
+      "title": "sparql_queryArguments",
+      "type": "object"
+     },
+     "name": "sparql_query",
+     "outputSchema": {
+      "$defs": {
+       "Source": {
+        "description": "Where the data comes from, ready to cite.",
+        "properties": {
+         "catalog_url": {
+          "title": "Catalog Url",
+          "type": "string"
+         },
+         "citation": {
+          "title": "Citation",
+          "type": "string"
+         },
+         "dataset": {
+          "title": "Dataset",
+          "type": "string"
+         },
+         "publisher": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher"
+         },
+         "publisher_ico": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher Ico"
+         },
+         "temporal": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Period the dataset says it covers",
+          "title": "Temporal"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "dataset",
+         "title",
+         "catalog_url",
+         "citation"
+        ],
+        "title": "Source",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "columns": {
+        "items": {
+         "type": "string"
+        },
+        "title": "Columns",
+        "type": "array"
+       },
+       "endpoint": {
+        "title": "Endpoint",
+        "type": "string"
+       },
+       "row_count": {
+        "title": "Row Count",
+        "type": "integer"
+       },
+       "rows": {
+        "items": {
+         "items": {},
+         "type": "array"
+        },
+        "title": "Rows",
+        "type": "array"
+       },
+       "source": {
+        "anyOf": [
+         {
+          "$ref": "#/$defs/Source"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null
+       },
+       "truncated": {
+        "description": "More rows exist than max_rows: aggregate or filter",
+        "title": "Truncated",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "endpoint",
+       "columns",
+       "rows",
+       "row_count",
+       "truncated"
+      ],
+      "title": "SparqlResult",
+      "type": "object"
+     },
+     "title": "Query a SPARQL endpoint"
     },
     {
      "annotations": {
@@ -1798,6 +2616,143 @@
       "type": "object"
      },
      "name": "catalog_changes",
+     "outputSchema": {
+      "$defs": {
+       "Change": {
+        "properties": {
+         "catalog_url": {
+          "title": "Catalog Url",
+          "type": "string"
+         },
+         "day": {
+          "description": "Snapshot date the change was seen, YYYY-MM-DD",
+          "title": "Day",
+          "type": "string"
+         },
+         "fields": {
+          "default": [],
+          "description": "What changed, for an update",
+          "items": {
+           "type": "string"
+          },
+          "title": "Fields",
+          "type": "array"
+         },
+         "iri": {
+          "title": "Iri",
+          "type": "string"
+         },
+         "kind": {
+          "enum": [
+           "added",
+           "new_release",
+           "updated",
+           "removed"
+          ],
+          "title": "Kind",
+          "type": "string"
+         },
+         "publisher": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Publisher"
+         },
+         "releases": {
+          "default": 1,
+          "description": "New members of the series seen in the period",
+          "title": "Releases",
+          "type": "integer"
+         },
+         "series": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "description": "Series IRI or family id, for a new_release; search_members finds others",
+          "title": "Series"
+         },
+         "series_title": {
+          "anyOf": [
+           {
+            "type": "string"
+           },
+           {
+            "type": "null"
+           }
+          ],
+          "default": null,
+          "title": "Series Title"
+         },
+         "title": {
+          "title": "Title",
+          "type": "string"
+         }
+        },
+        "required": [
+         "day",
+         "kind",
+         "iri",
+         "title",
+         "catalog_url"
+        ],
+        "title": "Change",
+        "type": "object"
+       }
+      },
+      "properties": {
+       "changes": {
+        "items": {
+         "$ref": "#/$defs/Change"
+        },
+        "title": "Changes",
+        "type": "array"
+       },
+       "counts": {
+        "additionalProperties": {
+         "type": "integer"
+        },
+        "description": "Changes per kind in the period, before limit",
+        "title": "Counts",
+        "type": "object"
+       },
+       "history_starts": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "First day changes were recorded; nothing earlier is known",
+        "title": "History Starts"
+       },
+       "since": {
+        "title": "Since",
+        "type": "string"
+       }
+      },
+      "required": [
+       "since",
+       "counts",
+       "changes"
+      ],
+      "title": "CatalogChanges",
+      "type": "object"
+     },
      "title": "Catalog changes"
     },
     {
@@ -1878,6 +2833,19 @@
       "type": "object"
      },
      "name": "agent_feedback",
+     "outputSchema": {
+      "properties": {
+       "recorded": {
+        "title": "Recorded",
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "recorded"
+      ],
+      "title": "FeedbackReceipt",
+      "type": "object"
+     },
      "title": "Report how a task went"
     },
     {
@@ -1894,6 +2862,112 @@
       "type": "object"
      },
      "name": "catalog_info",
+     "outputSchema": {
+      "properties": {
+       "catalog_published_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "When data.gov.cz published it",
+        "title": "Catalog Published At"
+       },
+       "dataset": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Search entries that are single datasets",
+        "title": "Dataset"
+       },
+       "datasets": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Datasets"
+       },
+       "family": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Family"
+       },
+       "indexed_at": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "When this server indexed it",
+        "title": "Indexed At"
+       },
+       "model": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "Embedding model of the semantic search",
+        "title": "Model"
+       },
+       "search_entries": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Search Entries"
+       },
+       "series": {
+        "anyOf": [
+         {
+          "type": "integer"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "title": "Series"
+       }
+      },
+      "title": "CatalogInfo",
+      "type": "object"
+     },
      "title": "Catalog info"
     }
    ]

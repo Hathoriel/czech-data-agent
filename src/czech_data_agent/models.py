@@ -40,6 +40,17 @@ class Publisher(BaseModel):
     iri: str
     name: str
 
+    @property
+    def ico(self) -> str | None:
+        """The authority's IČO: its id in the register of public authorities (OVM) is the IČO,
+        which business registers (ARES) and Hlídač státu also use."""
+        last = self.iri.rstrip("/").rsplit("/", 1)[-1]
+        return (
+            last
+            if "orgán-veřejné-moci/" in self.iri and len(last) == 8 and last.isdigit()
+            else None
+        )
+
 
 class Distribution(BaseModel):
     iri: str

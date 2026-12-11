@@ -28,7 +28,10 @@ def places() -> Places:
 
 def test_town_is_preferred_over_its_orp_and_compared_with_region_and_country(places):
     r = report(DATA, places, "Humpolec")
-    assert r.place.level == "obec" and "Humpolec (orp, 6103)" in r.other_matches
+    assert r.place.level == "obec" and r.other_matches == [
+        "Humpolec (orp, kód 6103, 18 793 obyvatel)"
+    ]
+    assert r.note is None
     pop = r.figures[0]
     assert (pop.value, pop.period, pop.five_years_earlier) == (11487.0, 2025, 10975.0)
     assert (pop.region, pop.country, pop.area) == (515953.0, 10915839.0, None)
@@ -78,3 +81,50 @@ def test_build_skips_a_source_table_that_is_gone(service, caplog):
     data = areas.build(service)  # the test catalog has none of ČSÚ's tables
     assert data == {"indicators": [], "values": {}}
     assert "no table in the catalog any more" in caplog.text
+
+
+def test_namesakes_report_the_largest_and_say_so():
+    from .test_places import _row
+
+    rows = [
+        _row("Všechovice", 517836, "Hranice", 7102, "Přerov", 40819, "Olomoucký kraj", 3123),
+        _row("Všechovice", 583944, "Kuřim", 6210, "Brno-venkov", 40703, "Jihomoravský kraj",
+             3115),
+    ]  # fmt: skip
+    places = Places(rows)
+    data = {
+        "indicators": DATA["indicators"][:1],
+        "values": {"517836": {"population": [[2025, 400.0]]},
+                   "583944": {"population": [[2025, 600.0]]}},
+    }  # fmt: skip
+    r = report(data, places, "Všechovice")
+    assert r.place.codes["csu"] == 583944
+    assert r.note.startswith("2 places are called Všechovice")
+    assert r.other_matches == ["Všechovice (obec, okres Přerov, kód 517836, 400 obyvatel)"]
+    asked = report(data, places, "Všechovice, okres Přerov")
+    assert asked.place.codes["csu"] == 517836 and asked.note is None
+    assert report(data, places, "Všechovice (Přerov)").place.codes["csu"] == 517836
+
+
+def test_per_head_figures_and_elections_compare_with_the_previous_one(places):
+    from czech_data_agent.areas import _derive
+
+    data = {
+        "indicators": [
+            {"key": "population", "label": "P", "unit": "osob", "source": "A"},
+            {"key": "budget_revenue", "label": "R", "unit": "tis. Kč", "source": "U"},
+            {"key": "turnout_chamber", "label": "T", "unit": "%", "source": "V"},
+        ],
+        "values": {
+            "547999": {
+                "population": [[2025, 10000.0]],
+                "budget_revenue": [[2025, 400000.0]],
+                "turnout_chamber": [[2017, 60.0], [2021, 66.8], [2025, 71.2]],
+            }
+        },
+    }
+    _derive(data)
+    figures = {f.indicator: f for f in report(data, places, "Humpolec", level="obec").figures}
+    assert figures["budget_revenue_per_capita"].value == 40000.0
+    turnout = figures["turnout_chamber"]
+    assert (turnout.earlier_period, turnout.five_years_earlier) == (2021, 66.8)

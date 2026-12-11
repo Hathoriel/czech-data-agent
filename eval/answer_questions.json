@@ -70,5 +70,44 @@
       145
     ],
     "source": "f9640d4db4752ab6ba2a2b5162463701|Ukazatele věkového složení|OBY02F"
+  },
+  {
+    "question": "Jak se mezi lety 2020 a 2025 změnil index stáří v Kraji Vysočina a v celém Česku? Uveď hodnoty na jedno desetinné místo.",
+    "numbers": [
+      132.8,
+      145.0,
+      125.5,
+      138.0
+    ],
+    "source": "OBY02F|f9640d4db4752ab6ba2a2b5162463701|Ukazatele věkového složení|REGUAP"
+  },
+  {
+    "question": "Kolik obyvatel měly na konci roku 2025 Všechovice v okrese Brno-venkov?",
+    "numbers": [
+      278
+    ],
+    "source": "e02fb96cf1679743edaec5a4032483f9|Počet obyvatel podle pohlaví|OBY02A"
+  },
+  {
+    "question": "Kolik dopravních nehod se stalo v Kraji Vysočina v roce 2025?",
+    "numbers": [
+      3608
+    ],
+    "source": "KRI05|f40915f844c6fd08ef62b0550119718c|Nehody v silniční dopravě"
+  },
+  {
+    "question": "Jaký byl podíl nezaměstnaných osob v Humpolci na konci roku 2024? Na jedno desetinné místo.",
+    "numbers": [
+      4.0
+    ],
+    "source": "REGUAP|50c17b8a5cee4d6b9f376e00d3f3c46c|Územně analytické podklady"
+  },
+  {
+    "question": "Jaká byla volební účast v Jihlavě ve volbách do Poslanecké sněmovny 2025 a jaká v roce 2021? Stačí celá procenta.",
+    "numbers": [
+      69,
+      67
+    ],
+    "source": "VOLPS03|b395b9ea48510326fefb237056201d07|volbách do Poslanecké sněmovny"
   }
 ]

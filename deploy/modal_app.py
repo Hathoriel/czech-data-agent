@@ -45,6 +45,14 @@ def _download_model() -> None:
     SentenceTransformer("Qwen/Qwen3-Embedding-0.6B")
 
 
+def _install_spatial() -> None:
+    """DuckDB's spatial extension reads map data (SHP, GeoJSON, KML, GML, GPKG); installed
+    here so the first map query does not wait for it."""
+    import duckdb
+
+    duckdb.connect().execute("INSTALL spatial")
+
+
 def _download_data() -> None:
     from huggingface_hub import snapshot_download
 
@@ -76,6 +84,7 @@ image = (
     .pip_install(torch, index_url="https://download.pytorch.org/whl/cpu")
     .pip_install(*[r for r in requirements if not r.startswith("torch")])
     .run_function(_download_model)
+    .run_function(_install_spatial)
     .pip_install(f"git+{REPO}@{CODE_REF}", extra_options="--no-deps")
     .run_function(_download_data)
 )
@@ -139,7 +148,7 @@ def refresh_data(force: bool = False) -> str:
     return f"{name}: catalog of {after} (had {before})"
 
 
-@app.function(
+@app.cls(
     cpu=1,  # search is ~0.5 s on one core; downloads wait on the network, not the CPU
     memory=4096,
     timeout=600,
@@ -148,17 +157,62 @@ def refresh_data(force: bool = False) -> str:
     volumes={"/usage": usage, INDEX: index_volume},
     # PROXY_SECRET, shared with the Cloudflare Worker: CZECH_DATA_AGENT_PROXY_SECRET
     secrets=[modal.Secret.from_name("czech-open-data-proxy")],
+    # A start restores memory saved after the embedding model loaded, instead of importing
+    # torch and reading the model again (most of a cold start).
+    enable_memory_snapshot=True,
 )
 @modal.concurrent(max_inputs=32)
-@modal.asgi_app(label="czech-open-data")
-def serve():
-    current = _current()
-    if current is not None:  # a local copy: the volume may change under a running container
-        shutil.copytree(current, "/data-live")
-        os.environ["CZECH_DATA_AGENT_DATA"] = "/data-live"
-    from czech_data_agent.hosting import http_app, start_cache_cleanup
-    from czech_data_agent.server import service
+class Server:
+    @modal.enter(snap=True)
+    def load_model(self) -> None:
+        """Runs once, before the snapshot: nothing here may depend on the index version."""
+        import time
+        from functools import cached_property
 
-    service().search("warm-up")  # load the embedding model before the first caller waits on it
-    start_cache_cleanup()
-    return http_app()
+        started = time.monotonic()
+        import chromadb  # noqa: F401  (imported here so the snapshot holds them)
+        import duckdb  # noqa: F401
+
+        from czech_data_agent.embeddings import SentenceTransformerEmbedder
+
+        preloaded = SentenceTransformerEmbedder()
+        model, name, load = (
+            preloaded._model,
+            preloaded.name,
+            SentenceTransformerEmbedder._model.func,
+        )
+
+        def _model(embedder):  # every embedder of the default model shares the loaded one
+            return model if embedder.name == name else load(embedder)
+
+        prop = cached_property(_model)
+        prop.__set_name__(SentenceTransformerEmbedder, "_model")
+        SentenceTransformerEmbedder._model = prop
+        print(f"startup: model loaded for the snapshot in {time.monotonic() - started:.1f} s")
+
+    @modal.enter(snap=False)
+    def open_index(self) -> None:
+        import time
+
+        started = time.monotonic()
+        current = _current()
+        if current is not None:  # a local copy: the volume may change under a running container
+            # Warm copies of the most used tables stay on the volume: each is copied on its
+            # first use, so a start does not wait on copying them all (`czech-data-agent warm`).
+            shutil.copytree(current, "/data-live", ignore=shutil.ignore_patterns("warm"))
+            os.environ["CZECH_DATA_AGENT_DATA"] = "/data-live"
+            os.environ["CZECH_DATA_AGENT_WARM"] = str(current / "warm")
+        copied = time.monotonic()
+        from czech_data_agent.hosting import start_cache_cleanup
+        from czech_data_agent.server import service
+
+        service().search("warm-up")  # open the index before the first caller waits on it
+        start_cache_cleanup()
+        done = time.monotonic()
+        print(f"startup: index copied in {copied - started:.1f} s, opened in {done - copied:.1f} s")
+
+    @modal.asgi_app(label="czech-open-data")
+    def serve(self):
+        from czech_data_agent.hosting import http_app
+
+        return http_app()

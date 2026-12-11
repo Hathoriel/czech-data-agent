@@ -1,0 +1,9 @@
+# Map data and XML load as tables, not as spatial or tree data
+
+Two thirds of the catalog's datasets are map data or XML, which ADR 0005 left unqueryable. They now load into the same DuckDB tables that `query_data` reads, so no new tool is needed and the query connection stays as locked down as before.
+
+**Map data** (SHP, GeoJSON, KML, GML, GPKG, and ArcGIS REST layers, which are paged through as GeoJSON) is read with DuckDB's spatial extension (GDAL) on a separate in-memory connection that can open only the download's own folder (`allowed_directories`, external access off, configuration locked, no LIBKML, which follows network links). Each layer becomes one row per feature with its attributes plus `geometry_type`, the centre as `lon`/`lat` in WGS 84, and `area_m2` or `length_m` measured in S-JTSK (EPSG:5514). The geometry itself is not kept. Most questions about map data are counts, filters and sums over attributes and sizes ("how many playgrounds in Brno-střed", "total area of nature reserves"), and keeping geometry would need the spatial extension on the query connection, where GDAL would be reachable from caller SQL. DXF, DGN, GDB and rasters stay unreadable.
+
+**XML** has no common shape, so the loader looks for the element that repeats most often among those with child elements or attributes, and makes one row of each: its attributes, the text of the elements inside it (keyed by their path below it), and the attributes of the elements around it, which is where documents such as the election results keep the region or municipality code. Up to three record types that do not nest in each other become separate tables. XML next to a table in the same download is metadata and is skipped.
+
+On a random sample of 72 map and XML distributions, 61 loaded; the rest were dead links, empty answers and very large shapefiles that ran out of time.

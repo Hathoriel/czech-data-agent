@@ -28,16 +28,20 @@ ACCESS_RANK: tuple[Access, ...] = (
 ACCESS_LABELS_CS: dict[Access, str] = {
     "table": "tabulka (CSV, Excel, JSON): jde dotazovat přes query_data",
     "archive": "archiv (ZIP, GZ) neznámého obsahu: preview_data ukáže, jestli je uvnitř tabulka",
-    "geo": "mapová data (SHP, GeoJSON, KML, GPKG, …)",
-    "xml": "XML: struktura se liší sada od sady",
+    "geo": "mapová data: SHP, GeoJSON, KML, GML a GPKG načte query_data jako tabulku prvků "
+    "s atributy, typem geometrie, středem (lon/lat), plochou a délkou; DXF a rastry ne",
+    "xml": "XML: query_data převede opakující se záznamy na tabulku (sloupce = podprvky a "
+    "atributy, i nadřazených prvků)",
     "linked_data": "propojená data (RDF, JSON-LD)",
     "api": "API nebo webová aplikace, soubor ke stažení není",
     "document": "dokument nebo web (HTML, PDF, obrázek)",
     "unknown": "formát neuveden",
 }
 
-# Kinds that query_data may be able to load.
-QUERYABLE: frozenset[Access] = frozenset({"table", "archive"})
+# Kinds that query_data may be able to load: tables, archives, vector map data (as a table of
+# features) and XML with repeating records. A source that turns out unreadable gets a failed
+# Data Profile, which queryable_only then leaves out.
+QUERYABLE: frozenset[Access] = frozenset({"table", "archive", "geo", "xml"})
 
 _BY_FORMAT: dict[str, Access] = {
     **dict.fromkeys(["CSV", "TSV", "TXT", "XLSX", "XLS", "ODS", "JSON"], "table"),
@@ -123,14 +127,22 @@ def extension(url: str | None) -> str | None:
     return name.rsplit(".", 1)[-1] if "." in name else None
 
 
-# Map and feature services answer with service descriptions, not with the data itself.
+# Map and feature services answer with service descriptions, not with the data itself...
 _SERVICE = re.compile(r"/(FeatureServer|MapServer|ImageServer)(/|$|\?)|[?&]service=(WMS|WFS)", re.I)
+# ...except ArcGIS REST feature layers, which query_data pages through as GeoJSON (tables.py).
+ARCGIS_REST = re.compile(r"/rest/services/.+/(FeatureServer|MapServer)(/\d+)?/?(\?.*)?$", re.I)
+# Plzeň and others list a file to download as an access URL with no extension.
+_DOWNLOAD_PAGE = re.compile(r"/download(-file)?/", re.I)
 
 
 def classify(
     format: str | None, media_type: str | None, download_url: str | None, access_url: str | None
 ) -> Access:
-    if _SERVICE.search(download_url or access_url or ""):
+    url = download_url or access_url or ""
+    if ARCGIS_REST.search(url):
+        return "geo"
+    if _SERVICE.search(url) and not _BY_EXTENSION.get(extension(url) or ""):
+        # A file exported from a service (…/FeatureServer/26/shp.zip) is a file, not the API.
         return "api"
     by_format = _BY_FORMAT.get(normalize_format(format) or "")
     if by_format is None:
@@ -138,6 +150,14 @@ def classify(
     if download_url is None:
         # Only an access URL: an API, a map service or a web page, unless it names a file.
         named = _BY_EXTENSION.get(extension(access_url) or "")
+        if (
+            named is None
+            and by_format in {"table", "archive"}
+            and _DOWNLOAD_PAGE.search(access_url or "")
+        ):
+            named = by_format  # a download link without an extension
+        if named == "archive":
+            return archive_contents(access_url)
         return named or ("api" if access_url else "unknown")
     kind = by_format or _BY_EXTENSION.get(extension(download_url) or "") or "unknown"
     return archive_contents(download_url) if kind == "archive" else kind

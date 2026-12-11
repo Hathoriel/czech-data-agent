@@ -6,6 +6,9 @@ workers_dev = true
 [observability]
 enabled = true
 
+# Secrets (`npx wrangler secret put NAME`): PROXY_SECRET, shared with the server; ORIGIN, the
+# always-on server's address that deploy/oracle/setup.sh prints (unset: tool calls go to Modal).
+# ORIGIN is a secret so the VM's address stays out of the repo.
 [vars]
 # Token from the Glama claim panel; served at /.well-known/glama.json when set.
 GLAMA_CLAIM = ""

@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import threading
 import time
 import uuid
@@ -179,6 +180,47 @@ def read_events(folder: Path, since: str | None = None) -> list[dict]:
     return events
 
 
+# Directory crawlers, uptime checkers and "is this server alive" harnesses: they call tools to
+# see that they answer, often with no arguments or a made-up tool name, and are not users.
+_PROBE_CLIENT = re.compile(
+    r"probe|checker|harness|collector|indexer|crawler|spider|bot\b|scout|verif|mcpyp|mcp-index"
+    r"|concierge|inspector|scanner|monitor|uptime",
+    re.IGNORECASE,
+)
+SESSION_GAP_S = 30 * 60  # calls further apart than this start a new conversation
+
+
+def is_probe(event: dict) -> bool:
+    """A call made by a crawler or checker rather than by an assistant helping someone."""
+    if (event.get("tool") or "").startswith("__"):
+        return True  # a made-up tool name, to see how the server answers an unknown tool
+    if _PROBE_CLIENT.search(event.get("client") or ""):
+        return True
+    # Calling a tool without its required arguments only tests that it rejects them.
+    return not event.get("args") and "Field required" in (event.get("error") or "")
+
+
+def _sessions(events: list[dict]) -> dict[int, str]:
+    """Conversation id per event (by index): the MCP session id where the transport has one,
+    else the caller's calls with no gap over SESSION_GAP_S (stateless HTTP has no session)."""
+    out: dict[int, str] = {}
+    last: dict[str, tuple[datetime, str]] = {}
+    for i, e in sorted(enumerate(events), key=lambda ie: ie[1]["ts"]):
+        if e.get("session"):
+            out[i] = e["session"]
+            continue
+        caller = e.get("caller") or e.get("client") or "?"
+        ts = datetime.fromisoformat(e["ts"])
+        prev = last.get(caller)
+        if prev and (ts - prev[0]).total_seconds() <= SESSION_GAP_S:
+            session = prev[1]
+        else:
+            session = f"{caller}@{e['ts'][:16]}"
+        last[caller] = (ts, session)
+        out[i] = session
+    return out
+
+
 def _pct(values: list[int], p: float) -> int:
     if not values:
         return 0
@@ -186,9 +228,20 @@ def _pct(values: list[int], p: float) -> int:
     return ordered[min(len(ordered) - 1, int(p * len(ordered)))]
 
 
-def summarize(events: Iterable[dict]) -> dict:
-    """The numbers `stats` prints: per tool, searches that found nothing, feedback."""
+def summarize(
+    events: Iterable[dict], include_probes: bool = False, exclude_callers: Iterable[str] = ()
+) -> dict:
+    """The numbers `stats` prints: per tool, searches that found nothing, feedback.
+
+    Calls by crawlers and checkers (is_probe) are counted apart unless include_probes, and the
+    callers in exclude_callers (e.g. the maintainer's own smoke tests) are left out."""
     events = list(events)
+    excluded = set(exclude_callers)
+    events = [e for e in events if e.get("caller") not in excluded]
+    probes = [e for e in events if is_probe(e)]
+    if not include_probes:
+        events = [e for e in events if not is_probe(e)]
+    session_of = _sessions(events)
     calls = [e for e in events if e["kind"] == "tool_call"]
     feedback = [e for e in events if e["kind"] == "feedback"]
 
@@ -210,13 +263,23 @@ def summarize(events: Iterable[dict]) -> dict:
     errors = Counter((e["tool"], (e.get("error") or "")[:120]) for e in calls if not e["ok"])
     fb_args = [e.get("args") or {} for e in feedback]
     ratings = [a["rating"] for a in fb_args if isinstance(a.get("rating"), int)]
-    sessions = {e.get("session") for e in events if e.get("session")}
+    sessions = set(session_of.values())
+    feedback_sessions = {session_of[i] for i, e in enumerate(events) if e["kind"] == "feedback"}
+    by_caller: dict[str, Counter] = defaultdict(Counter)
+    for e in calls:
+        by_caller[e.get("caller") or "?"][e.get("client") or "?"] += 1
 
     return {
         "period": (events[0]["ts"], events[-1]["ts"]) if events else None,
         "tool_calls": len(calls),
         "sessions": len(sessions),
         "callers": len({e["caller"] for e in calls if e.get("caller")}),
+        "probe_calls": len(probes),
+        "probe_clients": Counter(e.get("client") or "?" for e in probes).most_common(10),
+        "top_callers": sorted(
+            ((caller, sum(c.values()), c.most_common(1)[0][0]) for caller, c in by_caller.items()),
+            key=lambda row: -row[1],
+        )[:10],
         "clients": Counter(e.get("client") or "?" for e in calls).most_common(10),
         "per_tool": dict(sorted(per_tool.items(), key=lambda kv: -kv[1]["calls"])),
         "top_searches": Counter(e["args"].get("query", "") for e in searches).most_common(15),
@@ -226,7 +289,7 @@ def summarize(events: Iterable[dict]) -> dict:
         "top_queried": queried.most_common(10),
         "top_errors": errors.most_common(10),
         "feedback_count": len(feedback),
-        "feedback_share": round(len(feedback) / len(sessions), 2) if sessions else None,
+        "feedback_share": (round(len(feedback_sessions) / len(sessions), 2) if sessions else None),
         "outcomes": Counter(a.get("outcome", "?") for a in fb_args).most_common(),
         "avg_rating": round(sum(ratings) / len(ratings), 2) if ratings else None,
         "recent_feedback": [

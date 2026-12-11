@@ -140,12 +140,137 @@ def refresh(
     typer.echo(f"Places: {len(places.places)}, valid from {places.valid_from}")
     figures = svc.area_data(rebuild=True)
     typer.echo(f"Area figures: {len(figures['values'])} territories")
-    profile(limit=0, workers=3, retry_errors=False, keep_cache=False)  # new datasets only
+    profile(limit=0, workers=3, retry_errors=False, keep_cache=False, upgrade=False)  # new ones
+    # Then a few hundred older profiles a night, until all list their code-list values.
+    profile(limit=UPGRADE_PER_NIGHT, workers=3, retry_errors=False, keep_cache=False, upgrade=True)
+    try:
+        warm(limit=WARM_COUNT, max_mb=WARM_MAX_MB, hosted_usage=push, days=30)
+    except Exception as e:  # warming only saves callers time: never lose a refresh over it
+        typer.echo(f"Warm copies not rebuilt: {e}")
     if push:
         _push_index(paths)
 
 
+UPGRADE_PER_NIGHT = 500
+WARM_COUNT = 25
+WARM_MAX_MB = 1500
+
+
+def _warm_targets(svc: CatalogService, events: list[dict], limit: int) -> list[str]:
+    """Distribution URLs worth having loaded before anyone asks: those queried most by real
+    callers, then the tables area figures and the place register come from."""
+    from collections import Counter
+
+    from .areas import INDICATORS
+    from .places import STRUCTURE_DATASET
+    from .usage import is_probe
+
+    counts: Counter[str] = Counter()
+    for e in events:
+        if e.get("tool") in {"query_data", "preview_data"} and e.get("ok") and not is_probe(e):
+            ref = (e.get("args") or {}).get("distribution")
+            try:
+                counts[svc._catalog_url(ref)] += 1
+            except Exception:  # no longer in the catalog
+                continue
+    urls = [u for u, _ in counts.most_common()]
+    for dataset in [STRUCTURE_DATASET, *dict.fromkeys(i.dataset for i in INDICATORS)]:
+        detail = svc.get(dataset)
+        dists = getattr(detail, "distributions", None) or []
+        if url := next((d.url for d in dists if d.access == "table"), None):
+            urls.append(url)
+    return list(dict.fromkeys(urls))[:limit]
+
+
+@app.command()
+def warm(
+    limit: int = typer.Option(WARM_COUNT, help="How many distributions to keep loaded."),
+    max_mb: int = typer.Option(WARM_MAX_MB, help="Stop adding copies past this many MB."),
+    hosted_usage: bool = typer.Option(False, help="Rank by the public server's usage log."),
+    days: int = typer.Option(30, help="Usage of the last N days."),
+) -> None:
+    """Load the most used distributions ahead of time into data/warm, which `refresh --push`
+    ships with the index: a server that just woke up copies them instead of downloading."""
+    import shutil
+    from datetime import timedelta
+
+    from .tables import DataError
+    from .usage import read_events, usage_dir
+
+    paths = Paths()
+    svc = _build_service(paths)
+    since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    events = read_events(usage_dir(), since) if usage_dir().exists() else []
+    if hosted_usage:
+        events += _hosted_events(since)
+    targets = _warm_targets(svc, events, limit)
+    new = paths.root / "warm.tmp"
+    shutil.rmtree(new, ignore_errors=True)
+    new.mkdir(parents=True)
+    used = 0
+    for url in targets:
+        try:
+            size = svc.tables.export_seed(url, new)
+        except DataError as e:
+            typer.echo(f"  ✗ {url[:80]}: {str(e)[:80]}")
+            continue
+        if used + size > max_mb * 2**20:
+            shutil.rmtree(new / svc.tables._dir(url).name, ignore_errors=True)
+            typer.echo(f"  – {url[:80]}: over {max_mb} MB in all, left out")
+            continue
+        used += size
+        typer.echo(f"  ✓ {url[:80]}  {size / 2**20:.0f} MB")
+    shutil.rmtree(paths.warm, ignore_errors=True)
+    new.rename(paths.warm)
+    typer.echo(f"Warm copies: {len(list(paths.warm.iterdir()))}, {used / 2**20:.0f} MB")
+
+
+def _oracle_host() -> str:
+    """user@host of the always-on server on Oracle Cloud (deploy/oracle), or "" when there is
+    none: then Modal is the only public server. From CZECH_DATA_AGENT_ORACLE_HOST, else from
+    deploy/oracle/.env (git-ignored, written by deploy/oracle/wizard.sh)."""
+    import os
+
+    key = "CZECH_DATA_AGENT_ORACLE_HOST"
+    if value := os.environ.get(key):
+        return value
+    env = Path(__file__).resolve().parents[2] / "deploy" / "oracle" / ".env"
+    for line in env.read_text().splitlines() if env.exists() else []:
+        name, _, value = line.partition("=")
+        if name.strip() == key:
+            return value.strip().strip("'\"")
+    return ""
+
+
+def _hosted_events(since: str) -> list[dict]:
+    """The usage log of the public servers: Modal's, plus the Oracle VM's when there is one."""
+    import subprocess
+    import tempfile
+
+    from .usage import read_events
+
+    events = []
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(
+            ["uvx", "modal", "volume", "get", USAGE_VOLUME, "/", tmp, "--force"],
+            check=True,
+            capture_output=True,
+        )
+        events += read_events(Path(tmp), since)
+    if host := _oracle_host():
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(
+                ["rsync", "-a", f"{host}:{ORACLE_ROOT}/usage/", f"{tmp}/"],
+                check=True,
+                capture_output=True,
+            )
+            events += read_events(Path(tmp), since)
+    return sorted(events, key=lambda e: e.get("ts", ""))
+
+
 def _push_index(paths: Paths) -> None:
+    """Upload the index to Modal and, when there is one, the Oracle VM. Modal keeps it too:
+    the Worker falls back to Modal while the VM is down."""
     import subprocess
     from pathlib import Path
 
@@ -153,6 +278,9 @@ def _push_index(paths: Paths) -> None:
     script = root / "deploy" / "push_index.py"
     cmd = ["uvx", "--with", "modal", "python", str(script), str(paths.root)]
     subprocess.run(cmd, cwd=root, check=True)
+    if host := _oracle_host():
+        oracle = root / "deploy" / "oracle" / "push_index.sh"
+        subprocess.run([str(oracle), host, str(paths.root)], cwd=root, check=True)
     (paths.root / "pushed.txt").write_text(_read_info(paths).get("indexed_at", ""))
 
 
@@ -168,6 +296,9 @@ def profile(
     workers: int = typer.Option(4, help="Downloads in parallel."),
     retry_errors: bool = typer.Option(False, help="Try again entries whose download failed."),
     keep_cache: bool = typer.Option(False, help="Keep the downloaded files afterwards."),
+    upgrade: bool = typer.Option(
+        False, help="Also profile again entries profiled by older code (no code-list values)."
+    ),
 ) -> None:
     """Download each queryable entry once and store its tables and columns (Data Profiles),
     so search results show them. Profiles already made are skipped."""
@@ -177,7 +308,7 @@ def profile(
     from .tables import DataError
 
     svc = CatalogService()
-    targets = svc.profile_targets(retry_errors)
+    targets = svc.profile_targets(retry_errors, upgrade)
     if limit:
         targets = targets[:limit]
     typer.echo(f"{len(targets)} entries to profile, {len(svc.profiles)} profiles so far")
@@ -207,6 +338,7 @@ def profile(
 
 
 USAGE_VOLUME = "czech-open-data-usage"  # deploy/modal_app.py writes the usage log here
+ORACLE_ROOT = "/srv/czech-open-data"  # deploy/oracle/setup.sh
 DATA_FILES = [
     "catalog.jsonl.gz",
     "entries.jsonl.gz",
@@ -229,8 +361,9 @@ def publish(
         "Hathoriel/czech-data-agent-index", help="Hugging Face dataset for the prebuilt index."
     ),
 ) -> None:
-    """Deploy the public server on Modal (`modal token new`) with the given commit. Its data
-    comes from `refresh --push`, so this is needed only when the code changes."""
+    """Deploy the public server on Modal (`modal token new`) with the given commit, and on the
+    Oracle VM when CZECH_DATA_AGENT_ORACLE_HOST is set. Its data comes from `refresh --push`,
+    so this is needed only when the code changes."""
     import os
     import subprocess
     from pathlib import Path
@@ -266,6 +399,13 @@ def publish(
         typer.echo(f"Data: {dataset} @ {data_ref[:8]}")
     env = {**os.environ, "CODE_REF": ref, "DATA_REF": data_ref, "DATASET": dataset}
     subprocess.run(["uvx", "modal", "deploy", "deploy/modal_app.py"], cwd=root, env=env, check=True)
+    if host := _oracle_host():
+        typer.echo(f"Oracle: installing {ref[:8]} on {host}")
+        # A copy: the checkout inside may change the script while bash still reads it.
+        installer = f"{ORACLE_ROOT}/app/deploy/oracle/install_code.sh"
+        script = f"cp {installer} /tmp/install_code.sh && bash /tmp/install_code.sh {ref}"
+        restart = "sudo systemctl restart czech-open-data"
+        subprocess.run(["ssh", host, f"{script} && {restart}"], check=True)
     publish_worker()
 
 
@@ -473,28 +613,22 @@ def stats(
     days: int = typer.Option(30, help="Only the last N days."),
     hosted: bool = typer.Option(False, help="Read the public server's log from its Modal volume."),
     as_json: bool = typer.Option(False, "--json", help="Print the summary as JSON."),
+    with_probes: bool = typer.Option(
+        False, help="Count calls by directory crawlers and checkers as usage too."
+    ),
+    exclude_caller: list[str] = typer.Option(  # noqa: B008
+        [], help="Leave out a caller id (as `Callers` lists them), e.g. your own smoke tests."
+    ),
 ) -> None:
-    """What agents did with the tools, and what they said in agent_feedback."""
+    """What agents did with the tools, and what they said in agent_feedback. Calls by
+    crawlers and checkers are counted apart; see `Callers` to spot and exclude your own."""
     from datetime import timedelta
 
     from .usage import read_events, summarize, usage_dir
 
     since = (datetime.now(UTC) - timedelta(days=days)).isoformat()
-    if hosted:
-        import subprocess
-        import tempfile
-        from pathlib import Path
-
-        with tempfile.TemporaryDirectory() as tmp:
-            subprocess.run(
-                ["uvx", "modal", "volume", "get", USAGE_VOLUME, "/", tmp, "--force"],
-                check=True,
-                capture_output=True,
-            )
-            events = read_events(Path(tmp), since)
-    else:
-        events = read_events(usage_dir(), since)
-    s = summarize(events)
+    events = _hosted_events(since) if hosted else read_events(usage_dir(), since)
+    s = summarize(events, include_probes=with_probes, exclude_callers=exclude_caller)
     if as_json:
         typer.echo(json.dumps(s, ensure_ascii=False, indent=2, default=str))
         return
@@ -515,6 +649,13 @@ def stats(
             for key, n in rows:
                 typer.echo(f"  {n:>4}  {key if isinstance(key, str) else ' · '.join(key)}")
 
+    if s["probe_calls"] and not with_probes:
+        typer.echo(
+            f"\n(left out: {s['probe_calls']} calls by crawlers and checkers, --with-probes)"
+        )
+    typer.echo("\nCallers (hashed IP)       calls  main client")
+    for caller, n, client in s["top_callers"]:
+        typer.echo(f"  {caller:<22} {n:>6}  {client[:60]}")
     block("Clients", s["clients"])
     block("Top searches", s["top_searches"])
     block("Searches with no result", s["empty_searches"])

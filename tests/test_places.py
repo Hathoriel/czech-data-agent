@@ -73,5 +73,18 @@ def test_tool(monkeypatch, places, service):
     monkeypatch.setattr(server, "service", lambda: service)
     service._places = places
     result = server.resolve_place("Humpolec", level="obec")
-    assert result["valid_from"] == "2026-01-01"
-    assert result["places"][0].codes["csu"] == 547999
+    assert result.valid_from == "2026-01-01"
+    assert result.places[0].codes["csu"] == 547999
+
+
+def test_a_qualifier_picks_among_namesakes():
+    rows = [
+        _row("Lhota", 1, "Kladno", 2101, "Kladno", 40100, "Středočeský kraj", 3026),
+        _row("Lhota", 2, "Zlín", 7213, "Zlín", 40800, "Zlínský kraj", 3131),
+    ]
+    places = Places(rows)
+    [one] = places.resolve("Lhota, okres Zlín", level="obec")
+    assert one.codes["csu"] == 2
+    assert places.resolve("Lhota (Kladno)", level="obec")[0].codes["csu"] == 1
+    assert len(places.namesakes(one)) == 1
+    assert len(places.resolve("Lhota, nikde", level="obec")) == 2  # unknown qualifier: all

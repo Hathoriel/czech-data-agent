@@ -1,0 +1,29 @@
+# The public MCP server on the Oracle VM (deploy/oracle/setup.sh installs it). Caddy serves it
+# over HTTPS; the Cloudflare Worker forwards tool calls to it, and to Modal when it is down.
+[Unit]
+Description=Czech open data MCP server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=/srv/czech-open-data
+EnvironmentFile=/srv/czech-open-data/env
+Environment=HF_HOME=/srv/czech-open-data/hf
+Environment=HF_HUB_OFFLINE=1
+Environment=CZECH_DATA_AGENT_DATA=/srv/czech-open-data/current
+Environment=CZECH_DATA_AGENT_USAGE_DIR=/srv/czech-open-data/usage
+Environment=CZECH_DATA_AGENT_CACHE_GB=20
+Environment=CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S=240
+Environment=CZECH_DATA_AGENT_MAX_DATA_JOBS=3
+Environment=CZECH_DATA_AGENT_DUCKDB_MEMORY=2GB
+Environment=CZECH_DATA_AGENT_PUBLIC_URL=https://mcp.czech-open-data.workers.dev/mcp
+Environment=TOKENIZERS_PARALLELISM=false
+Environment=PYTHONUNBUFFERED=1
+Environment=PORT=8000
+ExecStart=/srv/czech-open-data/app/.venv/bin/czech-data-agent serve --http
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

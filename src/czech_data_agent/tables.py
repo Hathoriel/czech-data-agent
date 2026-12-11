@@ -39,8 +39,9 @@ import httpx
 from pydantic import BaseModel, Field
 
 from . import sources
+from .access import ARCGIS_REST
 
-USER_AGENT = "czech-data-agent/0.2"
+USER_AGENT = "czech-data-agent/0.3"
 TABLE_EXTENSIONS = {"csv", "tsv", "txt", "xlsx", "xls", "xlsm", "ods", "json"}
 SKIP_IN_ARCHIVE = re.compile(r"(^|/)(__MACOSX/|\.[^./])")  # macOS junk and hidden files
 _KEYWORDS = frozenset(
@@ -68,6 +69,9 @@ class Limits:
 class Column(BaseModel):
     name: str
     type: str
+    values: list[str] | None = Field(
+        None, description="Every value of a text column with few distinct values (a code list)"
+    )
 
 
 class TableInfo(BaseModel):
@@ -77,6 +81,9 @@ class TableInfo(BaseModel):
     columns: list[Column]
     read_as: str
     sample: list[dict[str, Any]] = []
+    hints: list[str] = Field(
+        [], description="Things to know before writing SQL, e.g. which row holds the total"
+    )
 
 
 class Source(BaseModel):
@@ -85,6 +92,7 @@ class Source(BaseModel):
     dataset: str
     title: str
     publisher: str | None = None
+    publisher_ico: str | None = None
     catalog_url: str
     temporal: str | None = Field(None, description="Period the dataset says it covers")
     citation: str
@@ -118,6 +126,8 @@ EXPORT_POLL_S = 5.0
 EXPORT_WAIT_S = 60.0
 MAX_FOLDERS = 12
 MAX_FOLDER_DEPTH = 2
+ARCGIS_MAX_LAYERS = 10
+ARCGIS_MAX_FEATURES = 200_000
 
 
 _NAT64 = ipaddress.ip_network("64:ff9b::/96")
@@ -266,6 +276,63 @@ def uses_decimal_comma(path: Path, delimiter: str) -> bool:
     return len(_DECIMAL_COMMA.findall(sample)) > len(_DECIMAL_POINT.findall(sample))
 
 
+# ── code lists ──────────────────────────────────────────────────────────────────────────────
+
+MAX_CODE_VALUES = 25  # a text column with at most this many distinct values is a code list
+MAX_CODE_VALUE_CHARS = 80
+# Values that stand for "all of them": a row of its own, which summing the others would double.
+TOTAL_VALUES = frozenset(
+    {"celkem", "úhrnem", "úhrn", "česko", "česká republika", "čr", "všechna území", "vše",
+     "total", "all", "celá čr", "cr"}
+)  # fmt: skip
+
+
+def code_values(con: duckdb.DuckDBPyConnection, table: str) -> dict[str, list[str]]:
+    """The values of each text column that holds a short list of codes or categories (sex,
+    indicator, year as text, region), so SQL can filter on them without a look first."""
+    cols = [
+        c
+        for c, t in con.execute(
+            "SELECT column_name, data_type FROM duckdb_columns() WHERE table_name = ?", [table]
+        ).fetchall()
+        if t == "VARCHAR"
+    ]
+    if not cols:
+        return {}
+    ident = lambda c: '"' + c.replace('"', '""') + '"'  # noqa: E731
+    counts = con.execute(
+        "SELECT "
+        + ", ".join(f"approx_count_distinct({ident(c)})" for c in cols)
+        + f" FROM {ident(table)}"
+    ).fetchone()
+    out = {}
+    for col, n in zip(cols, counts, strict=True):
+        if not n or n > MAX_CODE_VALUES * 1.2:  # the estimate is within a few per cent
+            continue
+        values = [
+            v
+            for (v,) in con.execute(
+                f"SELECT DISTINCT {ident(col)} FROM {ident(table)} WHERE {ident(col)} IS NOT NULL "
+                f"ORDER BY 1 LIMIT {MAX_CODE_VALUES + 1}"
+            ).fetchall()
+        ]
+        if len(values) <= MAX_CODE_VALUES and all(len(v) <= MAX_CODE_VALUE_CHARS for v in values):
+            out[col] = values
+    return out
+
+
+def code_hints(values: dict[str, list[str]]) -> list[str]:
+    hints = []
+    for col, vals in values.items():
+        totals = [v for v in vals if v.strip().casefold() in TOTAL_VALUES]
+        if totals and len(vals) > 1:
+            hints.append(
+                f'"{col}" = {_q(totals[0])} is the total over its other values, a row of its '
+                f"own (not NULL): filter on it for totals, leave it out when summing the others"
+            )
+    return hints
+
+
 # ── loading ─────────────────────────────────────────────────────────────────────────────────
 
 
@@ -401,6 +468,252 @@ def _load_json(con: duckdb.DuckDBPyConnection, name: str, path: Path) -> str:
     return "JSON"
 
 
+# ── map data ────────────────────────────────────────────────────────────────────────────────
+
+GEO_EXTENSIONS = {"shp", "geojson", "kml", "gpkg", "gml"}
+SHP_SIDECARS = {"dbf", "shx", "prj", "cpg", "qix", "sbn", "sbx", "fix", "xml"}
+# GDAL drivers allowed to open downloaded files. Not LIBKML (it follows network links) and
+# nothing that reads remote services; the connection reaches no file outside the download.
+GEO_DRIVERS = ["ESRI Shapefile", "GeoJSON", "GPKG", "KML", "GML"]
+MAX_GEO_LAYERS = 20
+SJTSK = "EPSG:5514"  # the Czech national grid, in metres: areas and lengths are measured in it
+
+
+def _spatial(raw: Path) -> duckdb.DuckDBPyConnection:
+    """An in-memory connection with the spatial extension that can read only `raw`."""
+    con = duckdb.connect(config={"memory_limit": DUCKDB_MEMORY, "threads": 2})
+    try:
+        con.execute("LOAD spatial")
+    except duckdb.Error:
+        try:
+            con.execute("INSTALL spatial; LOAD spatial")
+        except duckdb.Error as e:
+            con.close()
+            raise DataError(f"map data needs DuckDB's spatial extension: {e}") from e
+    con.execute(f"SET allowed_directories = [{_q(str(raw.resolve()) + '/')}]")
+    con.execute("SET enable_external_access = false")
+    con.execute("SET lock_configuration = true")
+    return con
+
+
+def _crs(field: dict, con: duckdb.DuckDBPyConnection, read: str, geom: str) -> str | None:
+    """The layer's coordinate system as EPSG:n; guessed from a coordinate when undeclared."""
+    crs = field.get("crs") or {}
+    if crs.get("auth_name") == "EPSG" and crs.get("auth_code"):
+        return f"EPSG:{crs['auth_code']}"
+    x = con.execute(
+        f"SELECT ST_X(ST_Centroid({geom})) FROM {read} WHERE {geom} IS NOT NULL LIMIT 1"
+    ).fetchone()
+    if not x or x[0] is None:
+        return None
+    if -180 <= x[0] <= 180:
+        return "EPSG:4326"
+    if -950_000 <= x[0] <= -400_000:
+        return SJTSK  # Krovák East North coordinates of Czechia
+    return None
+
+
+def _load_geo(
+    con: duckdb.DuckDBPyConnection, path: Path, raw: Path, taken: set[str], source: str
+) -> list[tuple[str, str, str]]:
+    """Each layer becomes a table of its features: their attributes plus geometry_type, the
+    centre as lon/lat (WGS 84) and the area (m²) or length (m), so SQL can count, filter and
+    sum map features without spatial functions."""
+    geo = _spatial(raw)
+    loaded = []
+    try:
+        drivers = "[" + ", ".join(_q(d) for d in GEO_DRIVERS) + "]"
+        try:
+            meta = geo.execute(f"SELECT layers FROM ST_Read_Meta({_q(str(path))})").fetchone()
+        except duckdb.Error as e:
+            raise DataError(f"not readable map data: {str(e).splitlines()[0]}") from e
+        layers = (meta[0] if meta else None) or []
+        for layer in layers[:MAX_GEO_LAYERS]:
+            fields = layer.get("geometry_fields") or []
+            read = (
+                f"ST_Read({_q(str(path))}, layer := {_q(layer['name'])}, "
+                f"allowed_drivers := {drivers})"
+            )
+            if not fields:
+                select, note = "SELECT * FROM " + read, "no geometry"
+            else:
+                g = '"' + fields[0]["name"].replace('"', '""') + '"'
+                crs = _crs(fields[0], geo, read, g)
+                metric = f"ST_Transform({g}, {_q(crs)}, {_q(SJTSK)}, always_xy := true)"
+                centre = (
+                    f"ST_Transform(ST_Centroid({g}), {_q(crs)}, 'EPSG:4326', always_xy := true)"
+                )
+                if crs is None:
+                    added = f"ST_GeometryType({g}) AS geometry_type"
+                    note = "coordinate system unknown: no lon/lat, area or length"
+                else:
+                    added = (
+                        f"ST_GeometryType({g}) AS geometry_type, "
+                        f"TRY(round(ST_X({centre}), 6)) AS lon, "
+                        f"TRY(round(ST_Y({centre}), 6)) AS lat, "
+                        f"CASE WHEN ST_Dimension({g}) = 2 THEN TRY(round(ST_Area({metric}), 1)) "
+                        f"END AS area_m2, "
+                        f"CASE WHEN ST_Dimension({g}) = 1 THEN TRY(round(ST_Length({metric}), 1)) "
+                        f"END AS length_m"
+                    )
+                    note = f"{crs}, centre as lon/lat, area_m2/length_m"
+                select = f"SELECT * EXCLUDE ({g}), {added} FROM {read}"
+            out = path.with_name(f".{path.name}.{len(loaded)}.parquet")
+            try:
+                try:
+                    geo.execute(f"COPY ({select}) TO {_q(str(out.resolve()))} (FORMAT parquet)")
+                except duckdb.Error as e:
+                    raise DataError(f"not readable map data: {str(e).splitlines()[0]}") from e
+                label = source if len(layers) == 1 else f"{source} › {layer['name']}"
+                name = table_name(label.replace("›", " "), taken)
+                con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_parquet({_q(str(out))})")
+                if not con.execute(f"SELECT count(*) FROM {name}").fetchone()[0]:
+                    con.execute(f"DROP TABLE {name}")
+                    taken.discard(name)
+                    continue
+            finally:
+                out.unlink(missing_ok=True)
+            loaded.append((name, label, f"map layer ({note})"))
+    finally:
+        geo.close()
+    return loaded
+
+
+# ── XML ─────────────────────────────────────────────────────────────────────────────────────
+
+MAX_XML_TABLES = 3
+MAX_XML_COLUMNS = 200
+_NUMBER = re.compile(r"-?(0|[1-9]\d*)([.,]\d+)?")
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1] if isinstance(tag, str) else ""
+
+
+def _record_paths(path: Path) -> list[str]:
+    """The paths of the elements that repeat as records: the most frequent element with child
+    elements or attributes, and up to two other frequent ones outside it."""
+    import xml.etree.ElementTree as ET
+
+    counts: dict[str, int] = {}
+    structured: set[str] = set()
+    stack: list[str] = []
+    try:
+        for event, elem in ET.iterparse(path, events=("start", "end")):
+            if event == "start":
+                if stack:
+                    structured.add(stack[-1])
+                stack.append(f"{stack[-1]}/{_local(elem.tag)}" if stack else _local(elem.tag))
+                if elem.attrib:
+                    structured.add(stack[-1])
+            else:
+                counts[stack[-1]] = counts.get(stack[-1], 0) + 1
+                stack.pop()
+                elem.clear()
+    except ET.ParseError as e:
+        raise DataError(f"not well-formed XML: {e}") from e
+    candidates = sorted(
+        (p for p in structured if counts.get(p, 0) >= 2),
+        key=lambda p: (-counts[p], p.count("/")),
+    )
+    if not candidates:
+        return []
+    chosen = [candidates[0]]
+    floor = max(20, counts[candidates[0]] // 10)
+    for p in candidates[1:]:
+        if len(chosen) == MAX_XML_TABLES or counts[p] < floor:
+            break
+        if not any(p.startswith(c + "/") or c.startswith(p + "/") for c in chosen):
+            chosen.append(p)
+    return chosen
+
+
+def _value(text: str):
+    text = text.strip()
+    if _NUMBER.fullmatch(text):
+        return float(text.replace(",", ".")) if ("." in text or "," in text) else int(text)
+    return text
+
+
+def _xml_rows(path: Path, record: str, dest: Path) -> int:
+    """Write each `record` element as one JSON line: its attributes, the text of the elements
+    inside it (keyed by their path below it) and the attributes of the elements around it
+    (e.g. the region code of an election result), as `Element_attribute`."""
+    import xml.etree.ElementTree as ET
+
+    stack: list[str] = []
+    around: list[dict] = []  # attributes of each open element
+    keys: set[str] = set()
+    n = 0
+    with dest.open("w", encoding="utf-8") as out:
+        for event, elem in ET.iterparse(path, events=("start", "end")):
+            if event == "start":
+                stack.append(f"{stack[-1]}/{_local(elem.tag)}" if stack else _local(elem.tag))
+                around.append({_local(k): v for k, v in elem.attrib.items()})
+                continue
+            here = stack.pop()
+            around.pop()
+            if here != record:
+                if not record.startswith(here + "/"):
+                    continue  # inside a record: read when the record ends
+                elem.clear()
+                continue
+            row: dict = {}
+            for i, attrs in enumerate(around):
+                tag = stack[i].rsplit("/", 1)[-1]
+                for k, v in attrs.items():
+                    row[f"{tag}_{k}"] = _value(v)
+            for k, v in elem.attrib.items():
+                row[_local(k)] = _value(v)
+            for child in elem.iter():
+                if child is elem:
+                    continue
+                if child.text and child.text.strip() and not len(child):
+                    key = _local(child.tag)
+                    if key in row:
+                        row[key] = f"{row[key]} | {child.text.strip()}"
+                    else:
+                        row[key] = _value(child.text)
+                for k, v in child.attrib.items():
+                    row.setdefault(f"{_local(child.tag)}_{_local(k)}", _value(v))
+            fresh = [k for k in row if k not in keys]
+            if len(keys) + len(fresh) > MAX_XML_COLUMNS:
+                row = {k: v for k, v in row.items() if k in keys}
+            keys.update(row)
+            out.write(json.dumps(row, ensure_ascii=False) + "\n")
+            n += 1
+            elem.clear()
+    return n
+
+
+def _load_xml(
+    con: duckdb.DuckDBPyConnection, path: Path, taken: set[str], source: str
+) -> list[tuple[str, str, str]]:
+    """Repeating records of an XML file as tables (see _record_paths)."""
+    loaded = []
+    for record in _record_paths(path):
+        tmp = path.with_name(f".{path.name}.{len(loaded)}.jsonl")
+        try:
+            if not _xml_rows(path, record, tmp):
+                continue
+            label = f"{source} › {record.rsplit('/', 1)[-1]}"
+            name = table_name(label.replace("›", " "), taken)
+            try:
+                con.execute(
+                    f"CREATE TABLE {name} AS SELECT * FROM read_json({_q(str(tmp))}, "
+                    "format='newline_delimited', sample_size=-1, union_by_name=true, "
+                    "maximum_object_size=67108864)"
+                )
+            except duckdb.Error as e:
+                raise DataError(f"XML records not readable: {str(e).splitlines()[0]}") from e
+            loaded.append((name, label, f"XML, one row per <{record}>"))
+        finally:
+            tmp.unlink(missing_ok=True)
+    if not loaded:
+        raise DataError("no repeating records in the XML")
+    return loaded
+
+
 def _load_spreadsheet(
     con: duckdb.DuckDBPyConnection, path: Path, taken: set[str], source: str
 ) -> list[tuple[str, str, str]]:
@@ -432,7 +745,7 @@ def _sniff_kind(path: Path) -> str | None:
     """What a file is, from its first bytes when the name doesn't say."""
     ext = path.suffix.lower().lstrip(".")
     with path.open("rb") as f:
-        head = f.read(512)
+        head = f.read(4096)
     if head.startswith(b"PK\x03\x04"):
         return "xlsx" if ext in {"xlsx", "xlsm", "ods"} else "zip"
     if head.startswith(b"\x1f\x8b"):
@@ -444,6 +757,13 @@ def _sniff_kind(path: Path) -> str | None:
     if text.startswith(b"<") and (b"<html" in lower or b"<!doctype html" in lower):
         # A web page saved under a data file's name: an error page or a broken link.
         return "html"
+    if ext in GEO_EXTENSIONS or ext == "dbf":
+        return ext
+    folded = text.lower().replace(b" ", b"")
+    if text.startswith(b"{") and b'"featurecollection"' in folded:
+        return "geojson"
+    if text.startswith(b"<") and b"opengis.net/gml" in folded and b"featuremember" in folded:
+        return "gml"
     if ext in TABLE_EXTENSIONS:
         return ext
     if text.startswith((b"{", b"[")):
@@ -563,19 +883,39 @@ def load_tables(
             "temp_directory": str(db.parent / "spill"),  # big CSVs spill instead of failing
         },
     )
+    shapefiles = {p.with_suffix("") for p in files if p.suffix.lower() == ".shp"}
     try:
-        for path in sorted(files, key=lambda p: -p.stat().st_size):
+        # XML last, and only when nothing else held a table: beside CSVs it is metadata.
+        order = sorted(files, key=lambda p: (_sniff_kind(p) == "xml", -p.stat().st_size))
+        for path in order:
             source = str(path.relative_to(raw))
+            if path.with_suffix("") in shapefiles and path.suffix.lower().lstrip(".") in (
+                SHP_SIDECARS
+            ):
+                continue  # read together with its .shp
+            if path.name.lower().endswith(".shp.xml"):
+                continue  # a shapefile's metadata
             kind = _sniff_kind(path)
-            if kind not in TABLE_EXTENSIONS or path.stat().st_size == 0:
+            readable = TABLE_EXTENSIONS | GEO_EXTENSIONS | {"dbf", "xml"}
+            if kind not in readable or path.stat().st_size == 0:
                 skipped.append(source + (" (web page)" if kind == "html" else ""))
                 continue
             if len(tables) >= limits.max_tables:
                 skipped.append(source + " (too many tables)")
                 continue
             try:
+                several = None
                 if kind in {"xlsx", "xls", "xlsm", "ods"}:
-                    for name, src, how in _load_spreadsheet(con, path, taken, source):
+                    several = _load_spreadsheet(con, path, taken, source)
+                elif kind in GEO_EXTENSIONS or kind == "dbf":
+                    several = _load_geo(con, path, raw, taken, source)
+                elif kind == "xml":
+                    if tables:
+                        skipped.append(f"{source} (XML beside tables: metadata)")
+                        continue
+                    several = _load_xml(con, path, taken, source)
+                if several is not None:
+                    for name, src, how in several:
                         tables.append({"name": name, "source": src, "read_as": how})
                     continue
                 name = table_name(source, taken)
@@ -593,6 +933,11 @@ def load_tables(
             except (DataError, duckdb.Error, csv.Error, OSError, UnicodeError) as e:
                 # One unreadable file should not lose the others in the same download.
                 skipped.append(f"{source} ({str(e).splitlines()[0][:200]})")
+        for t in tables:
+            try:
+                t["values"] = code_values(con, t["name"])
+            except duckdb.Error:
+                t["values"] = {}
         if len(tables) == 1 and tables[0]["name"] != "data":
             # One table is always reachable as `data`, so a first query needs no lookup.
             con.execute(f"CREATE VIEW data AS SELECT * FROM {tables[0]['name']}")
@@ -608,8 +953,17 @@ def load_tables(
 class TableStore:
     """Cache of downloaded Distributions and their DuckDB tables."""
 
-    def __init__(self, root: Path, limits: Limits = Limits(), client: httpx.Client | None = None):
+    def __init__(
+        self,
+        root: Path,
+        limits: Limits = Limits(),
+        client: httpx.Client | None = None,
+        seed: Path | None = None,
+    ):
         self.root = root
+        # Loaded copies made ahead of time (`czech-data-agent warm`), read-only: a cold server
+        # copies one from here instead of downloading and parsing it while a caller waits.
+        self.seed = seed
         self.limits = limits
         self._client = client
         self._locks: dict[str, threading.Lock] = {}
@@ -807,6 +1161,86 @@ class TableStore:
             note += f" Not loaded (too large or out of time): {', '.join(left_out)}."
         return paths, note
 
+    def _json(self, url: str, params: dict, dest: Path) -> dict:
+        target = str(httpx.URL(url).copy_merge_params(params))
+        self._download(target, dest, None)
+        try:
+            return json.loads(dest.read_text(encoding="utf-8", errors="replace"))
+        except json.JSONDecodeError as e:
+            raise DataError(f"the map service did not answer with JSON: {e}") from e
+        finally:
+            dest.unlink(missing_ok=True)
+
+    def _fetch_arcgis(self, url: str, raw: Path) -> tuple[list[Path], str | None]:
+        """An ArcGIS REST service or layer → one GeoJSON file per layer (tables without
+        geometry as JSON rows), paging through the features the server allows at once."""
+        base = url.split("?", 1)[0].rstrip("/")
+        probe = raw / ".service.json"
+        if re.search(r"/\d+$", base):
+            layers = [base]
+        else:
+            info = self._json(base, {"f": "json"}, probe)
+            if "error" in info:
+                raise DataError(f"the map service refused: {info['error'].get('message')}")
+            ids = [x["id"] for x in (info.get("layers") or []) + (info.get("tables") or [])]
+            layers = [f"{base}/{i}" for i in ids[:ARCGIS_MAX_LAYERS]]
+        if not layers:
+            raise DataError("the map service has no layers")
+        files, notes, total = [], [], 0
+        for layer in layers:
+            meta = self._json(layer, {"f": "json"}, probe)
+            if "error" in meta or meta.get("type") in {"Group Layer", "Raster Layer"}:
+                continue
+            spatial = bool(meta.get("geometryType"))
+            page = int(meta.get("maxRecordCount") or 1000)
+            page = max(1, min(page, 2000))
+            features: list = []
+            offset = 0
+            while total + len(features) < ARCGIS_MAX_FEATURES and self._left() > 0:
+                params = {
+                    "where": "1=1",
+                    "outFields": "*",
+                    "resultOffset": offset,
+                    "resultRecordCount": page,
+                    "f": "geojson" if spatial else "json",
+                }
+                if spatial:
+                    params["outSR"] = 4326
+                answer = self._json(f"{layer}/query", params, probe)
+                if "error" in answer:
+                    if offset == 0:
+                        raise DataError(
+                            f"the map service refused a query: {answer['error'].get('message')}"
+                        )
+                    break
+                got = answer.get("features") or []
+                features += got if spatial else [f.get("attributes") or {} for f in got]
+                more = answer.get("exceededTransferLimit") or (answer.get("properties") or {}).get(
+                    "exceededTransferLimit"
+                )
+                if not got or not more:
+                    break
+                offset += len(got)
+            if not features:
+                continue
+            total += len(features)
+            stem = safe_name(f"{meta.get('name') or 'layer'}_{layer.rsplit('/', 1)[-1]}")
+            if spatial:
+                path = raw / f"{stem}.geojson"
+                collection = {"type": "FeatureCollection", "features": features}
+                path.write_text(json.dumps(collection, ensure_ascii=False), encoding="utf-8")
+            else:
+                path = raw / f"{stem}.json"
+                path.write_text(json.dumps(features, ensure_ascii=False), encoding="utf-8")
+            files.append(path)
+            notes.append(f"{meta.get('name')} ({len(features)})")
+        if not files:
+            raise DataError("the map service returned no features")
+        note = "Read from the ArcGIS map service, layer by layer: " + ", ".join(notes) + "."
+        if total >= ARCGIS_MAX_FEATURES:
+            note += f" Stopped at {ARCGIS_MAX_FEATURES} features."
+        return files, note
+
     def ensure(self, url: str, refresh: bool = False) -> Path:
         """Folder with `tables.duckdb` for `url`, downloading and loading it if needed."""
         if urlsplit_scheme(url) not in {"http", "https"}:
@@ -819,7 +1253,34 @@ class TableStore:
             finally:
                 self._local.deadline = None
 
+    def _from_seed(self, folder: Path) -> None:
+        if self.seed is None or folder.exists():
+            return
+        src = self.seed / folder.name
+        if not (src / "meta.json").exists() or not (src / "tables.duckdb").exists():
+            return
+        tmp = folder.with_name(folder.name + ".seed")
+        shutil.rmtree(tmp, ignore_errors=True)
+        try:
+            tmp.mkdir(parents=True)
+            for name in ("tables.duckdb", "meta.json"):  # the database first, meta marks done
+                shutil.copy2(src / name, tmp / name)
+            tmp.rename(folder)
+        except OSError:
+            shutil.rmtree(tmp, ignore_errors=True)  # no seed then: download as usual
+
+    def export_seed(self, url: str, dest: Path) -> int:
+        """Copy the loaded copy of `url` into the seed folder `dest`; returns its size."""
+        folder = self.ensure(url)
+        target = dest / folder.name
+        shutil.rmtree(target, ignore_errors=True)
+        target.mkdir(parents=True)
+        for name in ("tables.duckdb", "meta.json"):
+            shutil.copy2(folder / name, target / name)
+        return sum(f.stat().st_size for f in target.iterdir())
+
     def _ensure_locked(self, url: str, folder: Path, refresh: bool) -> Path:
+        self._from_seed(folder)
         meta = self._read_meta(folder)
         if meta and meta.loader != LOADER_VERSION:
             meta = None  # loaded by older code: download and load again
@@ -836,24 +1297,33 @@ class TableStore:
         shutil.rmtree(tmp, ignore_errors=True)
         (tmp / "raw").mkdir(parents=True)
         name = safe_name(PurePosixPath(httpx.URL(url).path).name)
+        raw = tmp / "raw"
         try:
-            try:
-                headers = self._download(url, tmp / "raw" / name, meta)
-            except DataError:
-                if meta is None:
-                    raise
-                return folder  # the source is down: keep answering from our copy
-            if headers is None and meta is not None:
-                meta.checked_at = now.isoformat(timespec="seconds")
-                (folder / "meta.json").write_text(json.dumps(meta.__dict__, ensure_ascii=False))
-                return folder
-            raw = tmp / "raw"
-            downloaded = raw / name
-            cd = headers.get("content-disposition", "") if headers else ""
-            if m := re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', cd):
-                better = raw / safe_name(PurePosixPath(m.group(1)).name)
-                downloaded = downloaded.rename(better)
-            found, source_note = self._resolve(url, downloaded, raw)
+            if ARCGIS_REST.search(url):
+                try:
+                    found, source_note = self._fetch_arcgis(url, raw)
+                except DataError:
+                    if meta is None:
+                        raise
+                    return folder
+                headers = None
+            else:
+                try:
+                    headers = self._download(url, raw / name, meta)
+                except DataError:
+                    if meta is None:
+                        raise
+                    return folder  # the source is down: keep answering from our copy
+                if headers is None and meta is not None:
+                    meta.checked_at = now.isoformat(timespec="seconds")
+                    (folder / "meta.json").write_text(json.dumps(meta.__dict__, ensure_ascii=False))
+                    return folder
+                downloaded = raw / name
+                cd = headers.get("content-disposition", "") if headers else ""
+                if m := re.search(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', cd):
+                    better = raw / safe_name(PurePosixPath(m.group(1)).name)
+                    downloaded = downloaded.rename(better)
+                found, source_note = self._resolve(url, downloaded, raw)
             size = sum(f.stat().st_size for f in found)
             budget = _Budget(self.limits.max_unpacked_bytes)  # shared by every file
             files = [f for path in found for f in _unpack(path, raw, self.limits, 0, budget)]
@@ -923,14 +1393,20 @@ class TableStore:
                     {n: jsonable(v) for n, v in zip(names, row, strict=True)}
                     for row in cur.fetchall()
                 ]
+                values = t.get("values")
+                if values is None:  # loaded before code lists were recorded
+                    values = code_values(con, t["name"])
                 tables.append(
                     TableInfo(
                         name=t["name"],
                         source=t["source"],
                         rows=rows,
-                        columns=[Column(name=c[0], type=c[1]) for c in cols],
+                        columns=[
+                            Column(name=c[0], type=c[1], values=values.get(c[0])) for c in cols
+                        ],
                         read_as=t["read_as"],
                         sample=sample,
+                        hints=code_hints(values) + t.get("hints", []),
                     )
                 )
         except duckdb.Error as e:

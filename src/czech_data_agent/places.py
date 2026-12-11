@@ -84,6 +84,23 @@ _LEVEL_WORDS = {
 _IRREGULAR = {"praze": "praha", "plzni": "plzen", "ostrave": "ostrava", "olomouci": "olomouc"}
 
 
+_QUALIFIER = re.compile(r"^(?P<name>[^,(]+?)\s*(?:,\s*(?P<a>.+?)|\((?P<b>[^)]+)\))\s*$")
+
+
+def _split_qualifier(query: str) -> tuple[str, str | None]:
+    m = _QUALIFIER.match(query.strip())
+    if not m:
+        return query, None
+    qualifier = fold(m.group("a") or m.group("b"))
+    qualifier = re.sub(r"^(okres|kraj|so orp|orp|obec)\s+", "", qualifier).strip()
+    return m.group("name"), qualifier or None
+
+
+def _lies_in(place: Place, qualifier: str) -> bool:
+    areas = [fold(v) for v in place.within.values()]
+    return any(qualifier == a or qualifier in a for a in areas)
+
+
 class Places:
     def __init__(self, rows: list[dict], valid_from: str | None = None) -> None:
         self.valid_from = valid_from
@@ -121,6 +138,26 @@ class Places:
         return [k for k in keys if k]
 
     def resolve(self, query: str, level: Level | None = None, limit: int = 10) -> list[Place]:
+        """Places matching a name, best first. A qualifier after a comma or in brackets
+        narrows namesakes down by the district, ORP or region they lie in: "Všechovice, okres
+        Brno-venkov", "Všechovice (Přerov)"."""
+        name, qualifier = _split_qualifier(query)
+        found = self._resolve(name, level, limit if not qualifier else 10_000)
+        if qualifier:
+            narrowed = [p for p in found if _lies_in(p, qualifier)]
+            found = narrowed or found
+        return found[:limit]
+
+    def namesakes(self, place: Place) -> list[Place]:
+        """Other places of the same level with the same name (there are 15 Lhotas)."""
+        key = fold(place.name)
+        return [
+            p
+            for p in self.places
+            if p.level == place.level and fold(p.name) == key and p.codes != place.codes
+        ]
+
+    def _resolve(self, query: str, level: Level | None, limit: int) -> list[Place]:
         q = fold(query)
         for word, lvl in sorted(_LEVEL_WORDS.items(), key=lambda w: -len(w[0])):
             if q.startswith(word + " ") and level is None:

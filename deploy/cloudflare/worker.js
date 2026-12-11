@@ -1,11 +1,14 @@
-// A nicer public address for the MCP server on Modal. Answers what does not depend on the data
-// itself (the MCP handshake, the tool list, the landing page) from static.json, so directory
-// crawlers and health probes do not wake the Modal container; forwards tool calls and anything
-// else as is, passing the caller's IP on, so the rate limit counts callers, not this Worker.
+// A nicer public address for the MCP server: the Oracle VM, with Modal as the fallback.
+// Answers what does not depend on the data itself (the MCP handshake, the tool list, the
+// landing page) from static.json, so directory crawlers and health probes never reach the
+// server; forwards tool calls and anything else as is, passing the caller's IP on, so the rate
+// limit counts callers, not this Worker.
 // static.json is written from the server's code by `czech-data-agent publish-worker`.
 import STATIC from "./static.json";
 
-const ORIGIN = "https://lukas-kotol--czech-open-data.us-east.modal.run";
+// Tool calls go to env.ORIGIN (the always-on Oracle VM, deploy/oracle) when it is set, and to
+// Modal when it is not or when the VM does not answer (down, restarting after a nightly push).
+const MODAL = "https://lukas-kotol--czech-open-data.us-east.modal.run";
 const PUBLIC = "https://mcp.czech-open-data.workers.dev";
 
 // A2A discovery (https://a2a-protocol.org): crawlers and agent clients ask for this card. The
@@ -17,7 +20,7 @@ const AGENT_CARD = {
     "Search ~30 000 Czech open datasets (data.gov.cz, the National Open Data Catalog) and query " +
     "their data with SQL. Free, no key. Speaks MCP (streamable HTTP) at the url below, not A2A.",
   url: `${PUBLIC}/mcp`,
-  version: "0.2.1",
+  version: "0.3.0",
   iconUrl: `${PUBLIC}/icon.png`,
   provider: { organization: "Hathoriel", url: "https://github.com/Hathoriel/czech-data-agent" },
   documentationUrl: "https://huggingface.co/spaces/Hathoriel/czech-open-data",
@@ -41,9 +44,16 @@ const AGENT_CARD = {
     {
       id: "area_report",
       name: "Report on a place",
-      description: "Key figures for a Czech municipality, district or region, compared with Czechia.",
+      description: "About 20 key figures for a Czech municipality, district or region (population, ageing, unemployment, municipal budget, housing, land use, turnout), compared with its region and Czechia.",
       tags: ["region", "municipality", "demographics"],
       examples: ["Kraj Vysočina", "Brno"],
+    },
+    {
+      id: "csu_query",
+      name: "ČSÚ statistics by place and year",
+      description: "Fetch just the territories, years and indicators needed from ČSÚ DataStat.",
+      tags: ["statistics", "czso", "datastat"],
+      examples: ["index stáří Vysočina 2015–2025"],
     },
     {
       id: "catalog_changes",
@@ -166,12 +176,36 @@ function staticAnswer(request, message) {
   return result && Response.json({ jsonrpc: "2.0", id: message.id, result });
 }
 
+// Crawlers, checkers and directory indexers: they connect but are not about to call a tool for
+// someone, so they do not wake Modal (the same words as _PROBE_CLIENT in usage.py).
+const PROBE = /probe|checker|harness|collector|indexer|crawler|spider|bot\b|scout|verif|mcpyp|mcp-index|concierge|inspector|scanner|monitor|uptime/i;
+const WAKE_EVERY_MS = 60_000; // per Worker instance: a burst of connections wakes Modal once
+let lastWake = 0;
+
+// A client that connects (initialize) usually calls a tool once the person has asked and the
+// model has picked one, 5-30 s later. Starting Modal now, in the background, means the tool
+// call finds it awake or nearly so instead of waiting ~30 s for a cold start.
+function wakeModal(request, body, env, ctx) {
+  if (env.ORIGIN || !ctx) return; // the always-on server needs no waking
+  const message = Array.isArray(body) ? body[0] : body;
+  if (message?.method !== "initialize") return;
+  const client = `${message.params?.clientInfo?.name || ""} ${request.headers.get("User-Agent") || ""}`;
+  if (PROBE.test(client) || Date.now() - lastWake < WAKE_EVERY_MS) return;
+  lastWake = Date.now();
+  // GET / is the server's health check: cheap, and the container starts to answer it.
+  const wake = fetch(MODAL + "/", { headers: { Accept: "application/json" } })
+    .then((r) => console.log(JSON.stringify({ wake: "modal", status: r.status })))
+    .catch((error) => console.log(JSON.stringify({ wake: "modal", error: String(error) })));
+  ctx.waitUntil(wake);
+}
+
 // A response the Worker gives itself, or null to forward the request to Modal.
-async function answerHere(request, url, env) {
+async function answerHere(request, url, env, ctx) {
   const mcpPost = request.method === "POST" && (isMcpPath(url.pathname) || url.pathname === "/");
   const body = mcpPost ? await rpcMessage(request) : null;
   const response = localResponse(request, url, env, body);
   logRequest(request, url, body, response ? "worker" : "modal");
+  if (response) wakeModal(request, body, env, ctx);
   return response;
 }
 
@@ -219,9 +253,9 @@ function localResponse(request, url, env, body) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const local = await answerHere(request, url, env);
+    const local = await answerHere(request, url, env, ctx);
     if (local) return local;
     const headers = new Headers(request.headers);
     // Modal's proxy replaces X-Forwarded-For with this Worker's address, so the caller's IP
@@ -231,11 +265,19 @@ export default {
     headers.set("X-Forwarded-Host", url.host);
     headers.set("X-Forwarded-Proto", "https");
     headers.delete("Host");
-    return fetch(ORIGIN + url.pathname + url.search, {
-      method: request.method,
-      headers,
-      body: ["GET", "HEAD"].includes(request.method) ? undefined : request.body,
-      redirect: "manual",
-    });
+    // Read once, so the same body can go to Modal if the VM does not take it.
+    const body = ["GET", "HEAD"].includes(request.method) ? undefined : await request.arrayBuffer();
+    const forward = (origin) =>
+      fetch(origin + url.pathname + url.search, { method: request.method, headers, body, redirect: "manual" });
+    if (!env.ORIGIN) return forward(MODAL);
+    try {
+      const response = await forward(env.ORIGIN);
+      // Caddy answers 502 while the server restarts; 503/504/52x: the VM itself is unreachable.
+      if (![502, 503, 504, 521, 522, 523, 524].includes(response.status)) return response;
+      console.log(JSON.stringify({ fallback: "modal", status: response.status }));
+    } catch (error) {
+      console.log(JSON.stringify({ fallback: "modal", error: String(error) }));
+    }
+    return forward(MODAL);
   },
 };

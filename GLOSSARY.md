@@ -86,3 +86,22 @@ _Avoid_: mirror, copy
 **Catalog Freshness**:
 When data.gov.cz published the dump behind the current Catalog Snapshot, and when the search indexes were rebuilt from it.
 _Czech_: aktuálnost katalogu
+
+**Warm Copy**:
+A Cached Distribution loaded ahead of time by `warm` (the most queried ones and those Area Reports come from) and shipped with the index, so a server that just started copies it instead of downloading it.
+_Avoid_: preload, mirror
+
+**Code List Column**:
+A text column of a loaded table with few distinct values (sex, indicator, year as text), listed with its values in previews and Data Profiles; a value such as "Celkem" that stands for all the others is the Total Row.
+_Czech_: číselník
+
+**Map Layer**:
+One layer of map data (SHP, GeoJSON, KML, GML, GPKG or an ArcGIS layer) loaded as a table of its features: their attributes, geometry type, centre and area or length, without the geometry itself.
+_Czech_: mapová vrstva
+
+**DataStat Slice**:
+The rows of a ČSÚ table for chosen territories, periods and indicators, cut by ČSÚ's DataStat API instead of downloading the whole table.
+_Czech_: výběr z DataStatu
+
+**Probe Call**:
+A tool call by a directory crawler or health checker rather than by an assistant helping someone; usage statistics count it apart.

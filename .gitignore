@@ -12,3 +12,6 @@ wheels/
 # Downloaded catalog, snapshot, vector index
 /data/
 .wrangler/
+
+# Oracle VM address for deploy/oracle scripts
+/deploy/oracle/.env

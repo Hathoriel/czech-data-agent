@@ -93,3 +93,54 @@ async def test_unknown_things_are_errors_the_model_can_read():
         assert "No Czech place" in (await call("area_report", place="Atlantida"))["error"]
         bad = await call("query_data", distribution="http://169.254.169.254/", sql="SELECT 1")
         assert "not a distribution" in bad["error"]
+
+
+async def test_csu_slice_from_datastat():
+    async with mcp() as call:
+        hits = await call("search_datasets", query="ukazatele věkového složení index stáří")
+        code = next(h["csu_code"] for h in hits if h.get("csu_code") == "OBY02F")
+        dims = {d["code"] for d in (await call("csu_dataset", code=code))["dimensions"]}
+        assert "POHL2" in dims
+        out = await call(
+            "csu_query",
+            code=code,
+            filters={"UZ012345C": ["CZ", "CZ063"], "CasRB.od": "2020", "IndicatorType": "5422",
+                     "POHL2": "0"},
+        )  # fmt: skip
+        assert out["row_count"] >= 10 and "OBY02F" in out["citation"]
+
+
+async def test_map_layer_and_election_xml_load_as_tables():
+    async with mcp() as call:
+        geo = await call(
+            "query_data",
+            distribution="https://gis.brno.cz/public/opendata/spo_g_sportoviste_b_sjtsk.geojson",
+            sql="SELECT count(*), round(avg(lat), 1) FROM data",
+        )
+        assert geo["rows"][0][0] > 100 and geo["rows"][0][1] == 49.2
+        xml = await call(
+            "preview_data", distribution="https://www.volby.cz/opendata/se2024/xml/cnumnuts.xml"
+        )
+        assert xml["tables"][0]["read_as"].startswith("XML, one row per")
+
+
+async def test_sparql_endpoint_from_the_catalog():
+    async with mcp() as call:
+        out = await call(
+            "sparql_query",
+            endpoint="https://rpp-opendata.egon.gov.cz/odrpp/sparql/",
+            query="SELECT (COUNT(*) AS ?n) WHERE { ?s a ?c } LIMIT 1",
+        )
+        assert out["rows"][0][0] > 1000
+        bad = await call("sparql_query", endpoint="https://example.com/sparql", query="ASK {}")
+        assert "not a distribution" in bad["error"]
+
+
+async def test_area_report_names_namesakes():
+    async with mcp() as call:
+        report = await call("area_report", place="Všechovice")
+        assert report["note"].startswith("2 places are called Všechovice")
+        asked = await call("area_report", place="Všechovice, okres Brno-venkov")
+        assert asked["place"]["within"]["okres"] == "Brno-venkov"
+        figures = {f["indicator"] for f in asked["figures"]}
+        assert {"unemployment_share", "budget_revenue_per_capita", "turnout_chamber"} <= figures

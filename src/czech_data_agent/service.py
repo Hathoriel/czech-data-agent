@@ -12,14 +12,21 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from .access import ACCESS_LABELS_CS, ACCESS_RANK, Access
+from .access import ACCESS_LABELS_CS, ACCESS_RANK, QUERYABLE, Access
 from .catalog import load_snapshot
 from .embeddings import CachedEmbedder, Embedder, SentenceTransformerEmbedder
 from .entries import load_entries
 from .models import Dataset, Distribution, SearchEntry
 from .places import COLUMNS as PLACE_COLUMNS
 from .places import STRUCTURE_DATASET, Places
-from .profiles import DataProfile, ProfileStore, from_error, from_preview, is_dead
+from .profiles import (
+    DataProfile,
+    ProfileStore,
+    from_error,
+    from_preview,
+    is_dead,
+    is_outdated,
+)
 from .search import DenseIndex, Filters, HybridSearcher, MemberMatch, Mode
 from .tables import DataError, Limits, Preview, QueryResult, Source, TableStore
 
@@ -58,6 +65,11 @@ class Paths:
     def cache(self) -> Path:
         """Downloaded Distributions and their DuckDB tables."""
         return self.root / "cache"
+
+    @property
+    def warm(self) -> Path:
+        """Loaded copies of the most used Distributions, shipped with the index (`warm`)."""
+        return self.root / "warm"
 
     @property
     def profiles(self) -> Path:
@@ -116,6 +128,9 @@ class EntrySummary(BaseModel):
     title: str
     description: str
     publisher: str | None
+    publisher_ico: str | None = Field(
+        None, description="The publisher's IČO, for business registers (ARES) or Hlídač státu"
+    )
     themes: list[str]
     formats: list[str]
     access: Access
@@ -125,6 +140,11 @@ class EntrySummary(BaseModel):
     member_count: int
     matching_members: list[MemberMatch] = []
     catalog_url: str
+    csu_code: str | None = Field(
+        None,
+        description="ČSÚ dataset code (e.g. OBY02A): csu_query fetches just the places and "
+        "years needed, without downloading the whole table",
+    )
     data_profile: DataProfile | None = Field(
         None,
         description="Tables and columns of one of its datasets, if already loaded once; "
@@ -138,6 +158,7 @@ class DatasetDetail(BaseModel):
     title: str
     description: str
     publisher: str | None
+    publisher_ico: str | None = None
     themes: list[str]
     keywords: list[str]
     periodicity: str | None
@@ -145,6 +166,7 @@ class DatasetDetail(BaseModel):
     distributions: list[Distribution]
     part_of: str | None = None
     catalog_url: str
+    csu_code: str | None = Field(None, description="ČSÚ dataset code, for csu_query")
     data_profile: DataProfile | None = None
 
 
@@ -167,6 +189,7 @@ def summarize(e: SearchEntry, description_chars: int = 300) -> EntrySummary:
         title=e.title,
         description=_shorten(e.description, description_chars),
         publisher=e.publisher.name if e.publisher else None,
+        publisher_ico=e.publisher.ico if e.publisher else None,
         themes=e.theme_labels,
         formats=e.formats,
         access=e.access,
@@ -196,7 +219,10 @@ class CatalogService:
         tables: TableStore | None = None,
     ) -> None:
         self.paths = paths
-        self.tables = tables or TableStore(paths.cache, _limits_from_env())
+        seed = os.environ.get("CZECH_DATA_AGENT_WARM") or paths.warm
+        self.tables = tables or TableStore(
+            paths.cache, _limits_from_env(), seed=Path(seed) if Path(seed).is_dir() else None
+        )
         self._urls: dict[str, str] | None = None  # Distribution IRI or URL → URL to fetch
         self._owners: dict[str, str] = {}  # URL to fetch → Dataset IRI
         self.profiles = ProfileStore(paths.profiles)
@@ -233,6 +259,7 @@ class CatalogService:
             summary.score = hit.score
             summary.matching_members = hit.matching_members
             summary.data_profile = profile
+            summary.csu_code = self.csu_code_of(hit.entry_id)
             results.append(summary)
         return results[:limit]
 
@@ -245,8 +272,11 @@ class CatalogService:
                 reverse=True,
             )[:max_members]
             return GroupDetail(
-                **summarize(entry, description_chars=4000).model_dump(exclude={"data_profile"}),
+                **summarize(entry, description_chars=4000).model_dump(
+                    exclude={"data_profile", "csu_code"}
+                ),
                 data_profile=self.profile_of(id),
+                csu_code=self.csu_code_of(id),
                 keywords=entry.keywords,
                 members=[MemberMatch(iri=d.iri, title=d.title) for d in newest],
             )
@@ -259,6 +289,7 @@ class CatalogService:
             title=d.title,
             description=d.description,
             publisher=d.publisher.name if d.publisher else None,
+            publisher_ico=d.publisher.ico if d.publisher else None,
             themes=d.theme_labels,
             keywords=d.keywords,
             periodicity=d.periodicity,
@@ -266,8 +297,21 @@ class CatalogService:
             distributions=sorted(d.distributions, key=query_preference),
             part_of=parent if parent != d.iri else None,
             catalog_url=d.catalog_url,
+            csu_code=self.csu_code_of(d.iri),
             data_profile=self.profiles.get(d.iri),
         )
+
+    def csu_code_of(self, id: str) -> str | None:
+        """The ČSÚ DataStat code of a dataset, or of a series' or family's first member."""
+        from .csu import code_in_url
+
+        entry = self.entries.get(id)
+        for iri in (entry.members if entry and entry.members else None) or [id]:
+            d = self.datasets.get(iri)
+            for dist in d.distributions if d else []:
+                if code := code_in_url(dist.url):
+                    return code
+        return None
 
     def info(self) -> dict:
         return json.loads(self.paths.info.read_text()) if self.paths.info.exists() else {}
@@ -386,16 +430,21 @@ class CatalogService:
         titles = {e.id: e.title for e in self.entries.values() if e.kind != "dataset"}
         return summarize(log.read(since), since, log.first_day(), titles, matches, kinds, limit)
 
-    def profile_targets(self, retry_errors: bool = False) -> list[tuple[str, str]]:
-        """(Search Entry id, distribution URL) for every queryable entry without a profile.
+    def profile_targets(
+        self, retry_errors: bool = False, upgrade: bool = False
+    ) -> list[tuple[str, str]]:
+        """(Search Entry id, distribution URL) for every queryable entry without a profile;
+        with upgrade, also those whose profile was made by older code.
 
         A series or family is profiled through its newest member: members share a layout."""
         targets = []
         for entry in self.entries.values():
-            if entry.access not in ("table", "archive"):
+            if entry.access not in QUERYABLE:
                 continue
             current = self.profile_of(entry.id)
-            if current and not (retry_errors and current.error):
+            if current and not (
+                (retry_errors and current.error) or (upgrade and is_outdated(current))
+            ):
                 continue
             ids = entry.members or [entry.id]
             newest = max(
@@ -404,14 +453,14 @@ class CatalogService:
                 default=None,
             )
             dists = sorted(newest.distributions, key=query_preference) if newest else []
-            best = next((x for x in dists if x.access in ("table", "archive") and x.url), None)
+            best = next((x for x in dists if x.access in QUERYABLE and x.url), None)
             if best:
                 targets.append((entry.id, best.url))
         return targets
 
     def profile_of(self, entry_id: str) -> DataProfile | None:
         entry = self.entries.get(entry_id)
-        if entry is None or entry.access not in ("table", "archive"):
+        if entry is None or entry.access not in QUERYABLE:
             return None
         return self.profiles.first_of(entry.members or [entry.id])
 
@@ -426,6 +475,7 @@ class CatalogService:
             dataset=d.iri,
             title=d.title,
             publisher=publisher,
+            publisher_ico=d.publisher.ico if d.publisher else None,
             catalog_url=d.catalog_url,
             temporal=temporal,
             citation=f"Zdroj: {cite}",
@@ -452,6 +502,27 @@ class CatalogService:
             self._record_profile(url, None, str(e))
             raise
         self._record_profile(url, result)
+        result.source = self.source(url)
+        return result
+
+    def csu_dataset(self, code: str):
+        from . import csu
+
+        return csu.describe(self.tables._http(), code)
+
+    def csu_query(self, code: str, filters: dict, max_rows: int = 500):
+        from . import csu
+
+        return csu.query(self.tables._http(), code, filters, max_rows)
+
+    def sparql(self, ref: str, query: str, max_rows: int = 200):
+        """Run a SELECT or ASK on a SPARQL endpoint that the Catalog lists."""
+        from . import sparql
+
+        url = self._catalog_url(ref)
+        if "sparql" not in url.lower():
+            raise DataError("not a SPARQL endpoint; pass one whose URL get_dataset listed")
+        result = sparql.run(self.tables._http(), url, query, max_rows)
         result.source = self.source(url)
         return result
 

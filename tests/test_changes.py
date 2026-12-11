@@ -63,14 +63,14 @@ def test_tool_collapses_releases_and_filters(service, monkeypatch):
     new = dict(OLD, **{f"s/{m}": ds(f"s/{m}", f"Nehody {m}", series="s") for m in ("a", "b")})
     new["fresh"] = ds("fresh", "Dotace obcím")
     _log(service, diff(OLD, new, today))
-    out = server.catalog_changes()
+    out = server.catalog_changes().model_dump()
     assert out["counts"] == {"new_release": 2, "added": 1}
     releases = [c for c in out["changes"] if c["kind"] == "new_release"]
     assert len(releases) == 1 and releases[0]["releases"] == 2
     assert out["history_starts"] == today
-    only = server.catalog_changes(query="dotace")
+    only = server.catalog_changes(query="dotace").model_dump()
     assert [c["iri"] for c in only["changes"]] == ["fresh"]
-    assert server.catalog_changes(kinds=["removed"])["changes"] == []
+    assert server.catalog_changes(kinds=["removed"]).changes == []
 
 
 def test_since_excludes_older_changes(service):
@@ -93,4 +93,4 @@ def test_since_must_be_a_date(service, monkeypatch):
     for bad in ("yesterday", "2026-1-5", "12/1/2026"):
         with pytest.raises(ToolError, match="YYYY-MM-DD"):
             server.catalog_changes(since=bad)
-    assert server.catalog_changes(since=" 2026-12-01 ")["since"] == "2026-12-01"
+    assert server.catalog_changes(since=" 2026-12-01 ").since == "2026-12-01"

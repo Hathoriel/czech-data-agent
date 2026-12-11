@@ -22,12 +22,29 @@ from .tables import Preview
 
 MAX_TABLES = 5
 MAX_COLUMNS = 40
+MAX_VALUES_SHOWN = 10
+# 2: columns list a code list's values and tables carry hints. Older profiles are made again
+# by `profile --upgrade` (the nightly refresh does a few hundred at a time).
+PROFILE_VERSION = 2  # search results carry profiles; keep each column to one short line
 
 
 class TableProfile(BaseModel):
     name: str
     rows: int
-    columns: list[str] = Field(description='"name TYPE", as DuckDB loaded them')
+    columns: list[str] = Field(
+        description='"name TYPE", as DuckDB loaded them; for a code-list column also its '
+        'values: "Pohlaví VARCHAR = Celkem | muž | žena"'
+    )
+    hints: list[str] = []
+
+
+def _column(c) -> str:
+    text = f"{c.name} {c.type}"
+    if c.values:
+        shown = c.values[:MAX_VALUES_SHOWN]
+        more = len(c.values) - len(shown)
+        text += " = " + " | ".join(shown) + (f" | … {more} more" if more else "")
+    return text
 
 
 class DataProfile(BaseModel):
@@ -37,6 +54,11 @@ class DataProfile(BaseModel):
     tables: list[TableProfile] = []
     more_tables: int = 0
     error: str | None = Field(None, description="Why the data could not be loaded")
+    version: int = Field(1, exclude=True)  # PROFILE_VERSION when made; stored, not shown
+
+
+def is_outdated(profile: DataProfile) -> bool:
+    return not profile.error and profile.version < PROFILE_VERSION
 
 
 def from_preview(dataset: str, preview: Preview) -> DataProfile:
@@ -44,16 +66,18 @@ def from_preview(dataset: str, preview: Preview) -> DataProfile:
         dataset=dataset,
         distribution=preview.url,
         profiled_at=preview.fetched_at,
+        version=PROFILE_VERSION,
         tables=[
             TableProfile(
                 name=t.name,
                 rows=t.rows,
-                columns=[f"{c.name} {c.type}" for c in t.columns[:MAX_COLUMNS]]
+                columns=[_column(c) for c in t.columns[:MAX_COLUMNS]]
                 + (
                     [f"… {len(t.columns) - MAX_COLUMNS} more"]
                     if len(t.columns) > MAX_COLUMNS
                     else []
                 ),
+                hints=t.hints,
             )
             for t in preview.tables[:MAX_TABLES]
         ],
@@ -112,7 +136,10 @@ class ProfileStore:
             self._all()[profile.dataset] = profile
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as f:
-                f.write(json.dumps(profile.model_dump(exclude_defaults=True), ensure_ascii=False))
+                record = profile.model_dump(exclude_defaults=True)
+                if profile.version != 1:
+                    record["version"] = profile.version  # excluded from what callers see
+                f.write(json.dumps(record, ensure_ascii=False))
                 f.write("\n")
 
     def __len__(self) -> int:

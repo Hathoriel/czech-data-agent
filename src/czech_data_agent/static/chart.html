@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Czech Open Data</title>
+<style>
+  :root {
+    --bg: var(--color-background-primary, #ffffff);
+    --fg: var(--color-text-primary, #1f2328);
+    --muted: var(--color-text-secondary, #656d76);
+    --line: var(--color-border-primary, #d0d7de);
+    --place: #2f6feb;
+    --region: #8250df;
+    --country: #8c959f;
+    font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  }
+  [data-theme="dark"] {
+    --bg: var(--color-background-primary, #0d1117);
+    --fg: var(--color-text-primary, #e6edf3);
+    --muted: var(--color-text-secondary, #9198a1);
+    --line: var(--color-border-primary, #30363d);
+    --place: #4493f8;
+    --region: #ab7df8;
+    --country: #6e7681;
+  }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font-size: 13px; }
+  main { padding: 12px 14px 14px; }
+  h1 { font-size: 15px; margin: 0 0 2px; font-weight: 600; }
+  .sub { color: var(--muted); margin-bottom: 10px; }
+  .note { border-left: 3px solid #d29922; padding: 4px 8px; margin: 6px 0 10px; }
+  .legend { display: flex; gap: 14px; color: var(--muted); margin: 4px 0 8px; flex-wrap: wrap; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .row { display: grid; grid-template-columns: minmax(130px, 34%) 1fr; gap: 10px; align-items: center; padding: 5px 0; border-top: 1px solid var(--line); }
+  .label { line-height: 1.25; }
+  .label small { color: var(--muted); display: block; }
+  .bars div { display: flex; align-items: center; gap: 6px; height: 14px; }
+  .bars span.b { height: 9px; border-radius: 2px; min-width: 1px; }
+  .bars span.v { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+  .up { color: #1a7f37; } .down { color: #cf222e; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .src { color: var(--muted); font-size: 11px; margin-top: 10px; word-break: break-word; }
+  .empty { color: var(--muted); }
+</style>
+</head>
+<body>
+<main id="app"><p class="empty">Načítám…</p></main>
+<script>
+"use strict";
+// MCP Apps view (io.modelcontextprotocol/ui, spec 2026-01-26), written without the SDK:
+// JSON-RPC over postMessage with the host. It draws the result of area_report as bars that
+// compare the place with its region and Czechia, and tables with a year column as lines.
+const app = document.getElementById("app");
+let nextId = 0;
+const pending = {};
+const send = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
+const request = (method, params) =>
+  new Promise((resolve, reject) => {
+    const id = ++nextId;
+    pending[id] = { resolve, reject };
+    send({ id, method, params });
+  });
+
+window.addEventListener("message", (event) => {
+  const m = event.data;
+  if (!m || m.jsonrpc !== "2.0") return;
+  if (m.id != null && !m.method && pending[m.id]) {
+    const p = pending[m.id];
+    delete pending[m.id];
+    m.error ? p.reject(m.error) : p.resolve(m.result);
+    return;
+  }
+  if (m.method === "ui/notifications/tool-result") render(m.params || {});
+  else if (m.method === "ui/notifications/host-context-changed") applyContext(m.params || {});
+  else if (m.method === "ui/resource-teardown" || m.method === "ping") send({ id: m.id, result: {} });
+});
+
+function applyContext(ctx) {
+  if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+  const vars = (ctx.styles && ctx.styles.variables) || {};
+  for (const [k, v] of Object.entries(vars)) if (v) document.documentElement.style.setProperty(k, v);
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const fmt = (v) => {
+  if (v == null || v === "") return "–";
+  if (typeof v !== "number") return esc(v);
+  const digits = Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+  return v.toLocaleString("cs-CZ", { maximumFractionDigits: digits });
+};
+
+function render(result) {
+  let data = result.structuredContent;
+  if (data && Object.keys(data).length === 1 && "result" in data) data = data.result;
+  if (result.isError || !data) {
+    const text = (result.content || []).map((c) => c.text || "").join(" ");
+    app.innerHTML = `<p class="empty">${esc(text || "Nic k zobrazení.")}</p>`;
+  } else if (Array.isArray(data.figures) && data.place) {
+    app.innerHTML = areaReport(data);
+  } else if (Array.isArray(data.columns) && Array.isArray(data.rows)) {
+    app.innerHTML = tableOrLines(data);
+  } else {
+    app.innerHTML = `<p class="empty">Výsledek nemá podobu, kterou umím nakreslit.</p>`;
+  }
+  resize();
+}
+
+function areaReport(r) {
+  const p = r.place;
+  const where = [p.within && p.within.okres && `okres ${p.within.okres}`, p.within && p.within.kraj].filter(Boolean).join(", ");
+  const rows = r.figures.filter((f) => f.value != null).map((f) => {
+    const vals = [f.value, f.region, f.country].filter((v) => typeof v === "number");
+    const max = Math.max(...vals.map(Math.abs), 1e-9);
+    const min = Math.min(...vals.map(Math.abs));
+    // Totals (people, money) of a town against the country's would be an invisible bar: give
+    // only the numbers for those, and bars for rates and shares, which compare.
+    const comparable = min > 0 && max / min < 20;
+    const bar = (v, color) => v == null ? "" : comparable
+      ? `<div><span class="b" style="width:${(Math.abs(v) / max) * 70}%;background:${color}"></span><span class="v">${fmt(v)}</span></div>`
+      : `<div><span class="b" style="width:6px;background:${color}"></span><span class="v">${fmt(v)}</span></div>`;
+    let trend = "";
+    if (typeof f.five_years_earlier === "number" && f.five_years_earlier !== 0) {
+      const change = ((f.value - f.five_years_earlier) / Math.abs(f.five_years_earlier)) * 100;
+      const cls = change > 0 ? "up" : change < 0 ? "down" : "";
+      trend = ` · <span class="${cls}">${change > 0 ? "▲" : change < 0 ? "▼" : "="} ${fmt(Math.abs(change))} % od ${f.earlier_period ?? f.period - 5}</span>`;
+    }
+    const unit = f.unit ? ` (${esc(f.unit)})` : "";
+    const area = f.area ? ` · ${esc(f.area)}` : "";
+    return `<div class="row"><div class="label">${esc(f.label)}${unit}<small>${f.period ?? ""}${area}${trend}</small></div>
+      <div class="bars">${bar(f.value, "var(--place)")}${bar(f.region, "var(--region)")}${bar(f.country, "var(--country)")}</div></div>`;
+  }).join("");
+  const sources = [...new Set(r.figures.map((f) => f.source))].map(esc).join("<br>");
+  return `<h1>${esc(p.name)}</h1><div class="sub">${esc(p.level)}${where ? " · " + esc(where) : ""}</div>
+    ${r.note ? `<div class="note">${esc(r.note)}</div>` : ""}
+    <div class="legend"><span><i style="background:var(--place)"></i>${esc(p.name)}</span>
+    ${p.level !== "kraj" ? `<span><i style="background:var(--region)"></i>${esc((p.within && p.within.kraj) || "kraj")}</span>` : ""}
+    <span><i style="background:var(--country)"></i>Česko</span></div>${rows}<div class="src">${sources}</div>`;
+}
+
+const YEAR = /^(rok|roky|year|casr|casrb|casvolps|obdobi|období|period)$/i;
+function tableOrLines(d) {
+  const cols = d.columns;
+  const yi = cols.findIndex((c) => YEAR.test(c));
+  const vi = cols.findIndex((c) => /^hodnota$/i.test(c)) >= 0
+    ? cols.findIndex((c) => /^hodnota$/i.test(c))
+    : cols.findIndex((c, i) => i !== yi && d.rows.length && d.rows.every((r) => typeof r[i] === "number" || r[i] == null));
+  const source = d.citation || (d.source && d.source.citation) || "";
+  if (yi >= 0 && vi >= 0 && d.rows.length > 1) {
+    // One line per combination of the text columns that vary (e.g. territory, indicator).
+    // Text columns only: not the year (also when given as text), codes or numbers as text.
+    const numeric = (i) => d.rows.every((r) => r[i] == null || r[i] === "" || Number.isFinite(Number(r[i])));
+    const varying = cols.map((_, i) => i).filter((i) => i !== yi && i !== vi && !YEAR.test(cols[i])
+      && typeof d.rows[0][i] === "string" && !numeric(i)
+      && new Set(d.rows.map((r) => r[i])).size > 1 && !/^(uz|kod|code)/i.test(cols[i]));
+    const series = {};
+    for (const r of d.rows) {
+      const key = varying.map((i) => r[i]).join(" · ") || cols[vi];
+      const x = Number(r[yi]);
+      if (!Number.isFinite(x) || typeof r[vi] !== "number") continue;
+      (series[key] = series[key] || []).push([x, r[vi]]);
+    }
+    const names = Object.keys(series).slice(0, 8);
+    if (names.length) return lines(series, names) + `<div class="src">${esc(source)}</div>`;
+  }
+  const head = cols.map((c) => `<th>${esc(c)}</th>`).join("");
+  const body = d.rows.slice(0, 60).map((r) => `<tr>${r.map((v) => `<td>${fmt(v)}</td>`).join("")}</tr>`).join("");
+  const more = d.rows.length > 60 ? `<p class="empty">… a dalších ${d.rows.length - 60} řádků</p>` : "";
+  return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>${more}<div class="src">${esc(source)}</div>`;
+}
+
+const PALETTE = ["#2f6feb", "#8250df", "#bf3989", "#1a7f37", "#d29922", "#cf222e", "#0a7ea4", "#6e7781"];
+function lines(series, names) {
+  const W = Math.max(320, Math.min((app.clientWidth || 600) - 28, 900)), H = 240, L = 54, R = 22, T = 10, B = 26;
+  const pts = names.flatMap((n) => series[n]);
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  let y0 = Math.min(...ys), y1 = Math.max(...ys);
+  if (y0 > 0 && y0 < y1 * 0.5) y0 = 0;
+  if (y0 === y1) { y0 -= 1; y1 += 1; }
+  const sx = (x) => L + ((x - x0) / (x1 - x0 || 1)) * (W - L - R);
+  const sy = (y) => T + (1 - (y - y0) / (y1 - y0)) * (H - T - B);
+  const ticks = [0, 0.25, 0.5, 0.75, 1].map((t) => y0 + t * (y1 - y0));
+  const years = [...new Set(xs)].sort((a, b) => a - b);
+  const step = Math.ceil(years.length / 8);
+  let svg = `<svg width="${W}" height="${H}" role="img">`;
+  for (const t of ticks) svg += `<line x1="${L}" x2="${W - R}" y1="${sy(t)}" y2="${sy(t)}" stroke="var(--line)"/><text x="${L - 6}" y="${sy(t) + 4}" text-anchor="end">${fmt(t)}</text>`;
+  years.forEach((y, i) => { if (i % step === 0 || i === years.length - 1) svg += `<text x="${sx(y)}" y="${H - 8}" text-anchor="middle">${y}</text>`; });
+  names.forEach((n, i) => {
+    const s = series[n].sort((a, b) => a[0] - b[0]);
+    const d = s.map((p, j) => `${j ? "L" : "M"}${sx(p[0]).toFixed(1)},${sy(p[1]).toFixed(1)}`).join("");
+    svg += `<path d="${d}" fill="none" stroke="${PALETTE[i]}" stroke-width="2"/>`;
+    for (const p of s) svg += `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="2.5" fill="${PALETTE[i]}"><title>${esc(n)} ${p[0]}: ${fmt(p[1])}</title></circle>`;
+  });
+  svg += "</svg>";
+  const legend = names.map((n, i) => `<span><i style="background:${PALETTE[i]}"></i>${esc(n)}</span>`).join("");
+  return `<div class="legend">${legend}</div>${svg}`;
+}
+
+function resize() {
+  const el = document.documentElement;
+  send({ method: "ui/notifications/size-changed", params: { width: Math.ceil(window.innerWidth), height: Math.ceil(el.getBoundingClientRect().height) } });
+}
+new ResizeObserver(resize).observe(document.documentElement);
+
+request("ui/initialize", {
+  protocolVersion: "2026-01-26",
+  appInfo: { name: "czech-open-data-chart", version: "1.0.0" },
+  appCapabilities: {},
+}).then((r) => {
+  applyContext((r && r.hostContext) || {});
+  send({ method: "ui/notifications/initialized", params: {} });
+}).catch(() => send({ method: "ui/notifications/initialized", params: {} }));
+</script>
+</body>
+</html>
