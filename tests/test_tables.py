@@ -334,3 +334,32 @@ def test_map_features_get_their_centre_area_and_attributes(store, server):
         ["Lavička", "POINT", None, 16.61, 49.2],
         ["Park", "POLYGON", 10000.0, 16.61, 49.2],
     ]
+
+
+class _Trickle(httpx.SyncByteStream):
+    """A server that sends a few bytes at a time, slowly, for far longer than any limit."""
+
+    def __iter__(self):
+        import time
+
+        for _ in range(10_000):
+            time.sleep(0.01)
+            yield b"a;"
+
+
+def test_a_slowly_trickling_download_stops_at_the_time_limit(tmp_path):
+    # Each read is quick, so the read timeout never fires; the overall limit has to.
+    def slow(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={"content-type": "text/csv"}, stream=_Trickle())
+
+    store = TableStore(
+        tmp_path / "c",
+        Limits(download_timeout_s=0.3),
+        client=httpx.Client(transport=httpx.MockTransport(slow)),
+    )
+    import time
+
+    started = time.monotonic()
+    with pytest.raises(DataError, match="took too long"):
+        store.preview("https://x.test/slow.csv")
+    assert time.monotonic() - started < 5

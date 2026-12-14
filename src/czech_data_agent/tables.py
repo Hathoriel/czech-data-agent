@@ -1029,7 +1029,9 @@ class TableStore:
                     raise DataError(f"file is {declared / 2**20:.0f} MB, over the download limit")
                 size = 0
                 with dest.open("wb") as f:
-                    for chunk in r.iter_bytes(1 << 20):
+                    # Unbuffered: a 1 MB chunk would hide a server trickling bytes for hours
+                    # from the time limit below (each read beats the read timeout).
+                    for chunk in r.iter_bytes():
                         size += len(chunk)
                         if size > self.limits.max_download_bytes:
                             raise DataError("file is over the download limit")

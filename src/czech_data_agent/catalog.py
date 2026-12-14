@@ -5,6 +5,7 @@ from __future__ import annotations
 import gzip
 import html
 import logging
+import time
 from collections import Counter, defaultdict
 from collections.abc import Iterable
 from pathlib import Path
@@ -40,18 +41,53 @@ def published_at(url: str = DUMP_URL) -> str | None:
     return r.headers.get("last-modified")
 
 
-def download_dump(dest: Path, url: str = DUMP_URL) -> str | None:
-    """Stream the Catalog dump to `dest` (written atomically); returns its Last-Modified."""
+DOWNLOAD_ATTEMPTS = 30
+_RESUMABLE = (httpx.TransportError,)  # dropped connection, timeout, reset
+
+
+def download_dump(
+    dest: Path,
+    url: str = DUMP_URL,
+    *,
+    client: httpx.Client | None = None,
+    attempts: int = DOWNLOAD_ATTEMPTS,
+    pause: float = 5.0,
+) -> str | None:
+    """Stream the Catalog dump to `dest` (written atomically); returns its Last-Modified.
+
+    data.gov.cz often drops the connection a few MB into the ~200 MB dump, so a dropped
+    download continues where it stopped (HTTP Range). If-Range makes the server send the
+    whole file again if the dump was republished meanwhile, so two versions never mix."""
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    with httpx.stream("GET", url, follow_redirects=True, timeout=120) as r:
-        r.raise_for_status()
-        with tmp.open("wb") as f:
-            for chunk in r.iter_bytes(1 << 20):
-                f.write(chunk)
-        last_modified = r.headers.get("last-modified")
-    tmp.replace(dest)
-    return last_modified
+    tmp.unlink(missing_ok=True)  # an earlier run's bytes may be of another dump
+    http = client or httpx.Client(follow_redirects=True, timeout=120)
+    last_modified: str | None = None
+    try:
+        for attempt in range(1, attempts + 1):
+            have = tmp.stat().st_size if tmp.exists() else 0
+            headers = {"range": f"bytes={have}-", "if-range": last_modified} if have else {}
+            try:
+                with http.stream("GET", url, headers={k: v for k, v in headers.items() if v}) as r:
+                    r.raise_for_status()
+                    resumed = r.status_code == 206
+                    last_modified = r.headers.get("last-modified") or last_modified
+                    with tmp.open("ab" if resumed else "wb") as f:
+                        for chunk in r.iter_bytes():  # unbuffered: keep every byte received
+                            f.write(chunk)
+                tmp.replace(dest)
+                return last_modified
+            except _RESUMABLE as e:
+                if attempt == attempts:
+                    raise
+                got = tmp.stat().st_size if tmp.exists() else 0
+                log.warning("Dump download dropped at %d bytes (%s); attempt %d", got, e, attempt)
+                print(f"Download dropped at {got / 1e6:.1f} MB, continuing ({attempt}/{attempts})")
+                time.sleep(pause)
+    finally:
+        if client is None:
+            http.close()
+    raise AssertionError("unreachable")
 
 
 def load_store(dump: Path) -> ox.Store:
