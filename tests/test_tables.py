@@ -363,3 +363,17 @@ def test_a_slowly_trickling_download_stops_at_the_time_limit(tmp_path):
     with pytest.raises(DataError, match="took too long"):
         store.preview("https://x.test/slow.csv")
     assert time.monotonic() - started < 5
+
+
+def test_map_features_in_an_unknown_coordinate_system_still_load(store, server):
+    # A declared system that is not EPSG, and coordinates neither lon/lat nor Křovák.
+    unknown = """{"type": "FeatureCollection",
+     "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:ESRI::102067"}},
+     "features": [
+      {"type": "Feature", "properties": {"nazev": "Bod"},
+       "geometry": {"type": "Point", "coordinates": [5000000, 7000000]}}]}"""
+    server.files["https://x.test/neznamy.geojson"] = unknown.encode()
+    [table] = store.preview("https://x.test/neznamy.geojson").tables
+    assert "coordinate system unknown" in table.read_as
+    out = store.query("https://x.test/neznamy.geojson", "SELECT nazev, geometry_type FROM data")
+    assert out.rows == [["Bod", "POINT"]]

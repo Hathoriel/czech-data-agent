@@ -539,14 +539,14 @@ def _load_geo(
             else:
                 g = '"' + fields[0]["name"].replace('"', '""') + '"'
                 crs = _crs(fields[0], geo, read, g)
-                metric = f"ST_Transform({g}, {_q(crs)}, {_q(SJTSK)}, always_xy := true)"
-                centre = (
-                    f"ST_Transform(ST_Centroid({g}), {_q(crs)}, 'EPSG:4326', always_xy := true)"
-                )
                 if crs is None:
                     added = f"ST_GeometryType({g}) AS geometry_type"
                     note = "coordinate system unknown: no lon/lat, area or length"
                 else:
+                    metric = f"ST_Transform({g}, {_q(crs)}, {_q(SJTSK)}, always_xy := true)"
+                    centre = (
+                        f"ST_Transform(ST_Centroid({g}), {_q(crs)}, 'EPSG:4326', always_xy := true)"
+                    )
                     added = (
                         f"ST_GeometryType({g}) AS geometry_type, "
                         f"TRY(round(ST_X({centre}), 6)) AS lon, "
