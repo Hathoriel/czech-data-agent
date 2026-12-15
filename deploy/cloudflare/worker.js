@@ -5,6 +5,8 @@
 // limit counts callers, not this Worker.
 // static.json is written from the server's code by `czech-data-agent publish-worker`.
 import STATIC from "./static.json";
+// The page of the úřední desky server, which runs in the same Modal container at /uredni-desky/mcp.
+import DESKY_PAGE from "./uredni-desky.html";
 
 // Tool calls go to env.ORIGIN (the always-on Oracle VM, deploy/oracle) when it is set, and to
 // Modal when it is not or when the VM does not answer (down, restarting after a nightly push).
@@ -108,6 +110,7 @@ function logRequest(request, url, body, answeredBy) {
 }
 
 const isMcpPath = (path) => path === "/mcp" || path === "/mcp/";
+const isDeskyPath = (path) => ["/uredni-desky", "/uredni-desky/", "/uredni-desky/mcp", "/uredni-desky/mcp/"].includes(path);
 
 // What the server's GET routes answer (hosting.py): MCP clients asking /mcp for an event
 // stream are declined, browsers and link previews get the page, health checks get JSON.
@@ -216,6 +219,12 @@ function localResponse(request, url, env, body) {
   if (request.method === "OPTIONS") {
     // CORS preflight: the server allows no cross-origin browser calls and says so with 405.
     return Response.json({ detail: "Method Not Allowed" }, { status: 405, headers: { Allow: "GET, POST, DELETE" } });
+  }
+  if (["GET", "HEAD"].includes(request.method) && isDeskyPath(url.pathname)) {
+    if ((request.headers.get("Accept") || "").includes("text/event-stream")) {
+      return new Response(null, { status: 405, headers: { Allow: "POST" } });
+    }
+    return new Response(DESKY_PAGE, { headers: { "Content-Type": "text/html; charset=utf-8" } });
   }
   if (["GET", "HEAD"].includes(request.method) && (url.pathname === "/" || isMcpPath(url.pathname))) {
     return page(request, url);
