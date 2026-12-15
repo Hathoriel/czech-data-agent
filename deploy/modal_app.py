@@ -84,6 +84,7 @@ image = (
             "TOKENIZERS_PARALLELISM": "false",
             "PYTHONUNBUFFERED": "1",  # refresh progress shows up in the logs as it happens
             "CZECH_DATA_AGENT_USAGE_DIR": "/usage",
+            "UREDNI_DESKY_FEEDBACK_DIR": "/usage/uredni-desky",  # its agent_feedback log
             # deploy/cloudflare forwards this address to the Modal URL
             "CZECH_DATA_AGENT_PUBLIC_URL": "https://mcp.czech-open-data.workers.dev/mcp",
         }
