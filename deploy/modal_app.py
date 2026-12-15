@@ -95,6 +95,8 @@ image = (
     .pip_install(f"git+{REPO}@{CODE_REF}", extra_options="--no-deps")
     # Its serving code needs nothing the line above did not install.
     .pip_install(f"git+{DESKY_REPO}@{DESKY_REF}", extra_options="--no-deps")
+    # Its index needs SQLite 3.43+ (FTS5 contentless_unindexed), newer than the image's.
+    .pip_install("pysqlite3-binary")
     .run_function(_download_data)
 )
 
@@ -236,13 +238,13 @@ class Server:
         print(f"startup: index copied in {copied - started:.1f} s, opened in {done - copied:.1f} s")
         self.desky = _desky_data()
         if self.desky is not None:
-            os.environ["UREDNI_DESKY_DATA"] = str(self.desky)  # read when the server imports
-            os.environ["UREDNI_DESKY_READONLY"] = "1"  # the volume copy is never written to
-            from uredni_desky.server import service as desky_service
-
-            desky_service().search("warm-up")
-            print(f"startup: úřední desky {self.desky.name} opened in "
-                  f"{time.monotonic() - done:.1f} s")
+            try:  # a problem there must not take this server down
+                _open_desky(self.desky)
+                print(f"startup: úřední desky {self.desky.name} opened in "
+                      f"{time.monotonic() - done:.1f} s")
+            except Exception as error:
+                print(f"startup: úřední desky not served: {error!r}")
+                self.desky = None
 
     @modal.asgi_app(label="czech-open-data")
     def serve(self):
@@ -253,6 +255,20 @@ class Server:
         from uredni_desky.server import http_app as desky_app
 
         return Combined(http_app(), desky_app())
+
+
+def _open_desky(data: Path) -> None:
+    import pysqlite3.dbapi2 as sqlite3  # only for úřední desky; the rest keeps the stdlib one
+    import uredni_desky.index
+    import uredni_desky.store
+
+    uredni_desky.index.sqlite3 = sqlite3
+    uredni_desky.store.sqlite3 = sqlite3
+    os.environ["UREDNI_DESKY_DATA"] = str(data)  # read when the server module is imported
+    os.environ["UREDNI_DESKY_READONLY"] = "1"  # the volume copy is never written to
+    from uredni_desky.server import service
+
+    service().search("warm-up")
 
 
 def _desky_data() -> Path | None:
