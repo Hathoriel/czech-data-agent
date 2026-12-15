@@ -8,6 +8,11 @@ Each server container copies the newest version to its disk when it starts, so c
 half a rebuild; until the first refresh it uses the index baked in from the Hugging Face dataset
 at DATA_REF. Containers scale to zero when idle; one container serves every caller (the rate
 limiter keeps its counts in memory).
+
+The same container also serves the úřední desky MCP server (github.com/Hathoriel/uredni-desky)
+at /uredni-desky/mcp: it uses the same embedding model, so the model is loaded once for both.
+Its data is a snapshot pushed from the Mac every night to the `uredni-desky-index` volume
+(`uredni-desky publish`) and is read straight from the volume, without a copy.
 """
 
 import os
@@ -20,6 +25,8 @@ import modal
 REPO = "https://github.com/Hathoriel/czech-data-agent"
 DATASET = os.environ.get("DATASET", "Hathoriel/czech-data-agent-index")
 CODE_REF = os.environ.get("CODE_REF", "main")
+DESKY_REPO = "https://github.com/Hathoriel/uredni-desky"
+DESKY_REF = os.environ.get("DESKY_REF", "master")
 DATA_REF = os.environ.get("DATA_REF", "main")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -86,6 +93,8 @@ image = (
     .run_function(_download_model)
     .run_function(_install_spatial)
     .pip_install(f"git+{REPO}@{CODE_REF}", extra_options="--no-deps")
+    # Its serving code needs nothing the line above did not install.
+    .pip_install(f"git+{DESKY_REPO}@{DESKY_REF}", extra_options="--no-deps")
     .run_function(_download_data)
 )
 
@@ -97,6 +106,9 @@ usage = modal.Volume.from_name("czech-open-data-usage", create_if_missing=True)
 # deploy/push_index.py.
 index_volume = modal.Volume.from_name("czech-open-data-index", create_if_missing=True)
 INDEX = Path("/index")
+desky_volume = modal.Volume.from_name("uredni-desky-index", create_if_missing=True)
+DESKY = Path("/uredni-desky")
+DESKY_PREFIX = "/uredni-desky"
 VERSIONS_KEPT = 2  # the newest and the one before, for a container that started just before
 NOT_KEPT = ("nkod.trig", "cache", "usage", "*.part", "*.tmp")  # rebuilt or downloaded each run
 
@@ -154,7 +166,7 @@ def refresh_data(force: bool = False) -> str:
     timeout=600,
     scaledown_window=120,  # billed while idle too: sleep two minutes after the last call
     max_containers=1,
-    volumes={"/usage": usage, INDEX: index_volume},
+    volumes={"/usage": usage, INDEX: index_volume, DESKY: desky_volume},
     # PROXY_SECRET, shared with the Cloudflare Worker: CZECH_DATA_AGENT_PROXY_SECRET
     secrets=[modal.Secret.from_name("czech-open-data-proxy")],
     # A start restores memory saved after the embedding model loaded, instead of importing
@@ -188,6 +200,18 @@ class Server:
         prop = cached_property(_model)
         prop.__set_name__(SentenceTransformerEmbedder, "_model")
         SentenceTransformerEmbedder._model = prop
+
+        # Úřední desky embed their queries with the same model: share the loaded one.
+        from uredni_desky.embeddings import SentenceTransformerEmbedder as DeskyEmbedder
+
+        desky_load = DeskyEmbedder._model.func
+
+        def _desky_model(embedder):
+            return model if embedder.name == name else desky_load(embedder)
+
+        desky_prop = cached_property(_desky_model)
+        desky_prop.__set_name__(DeskyEmbedder, "_model")
+        DeskyEmbedder._model = desky_prop
         print(f"startup: model loaded for the snapshot in {time.monotonic() - started:.1f} s")
 
     @modal.enter(snap=False)
@@ -210,9 +234,69 @@ class Server:
         start_cache_cleanup()
         done = time.monotonic()
         print(f"startup: index copied in {copied - started:.1f} s, opened in {done - copied:.1f} s")
+        self.desky = _desky_data()
+        if self.desky is not None:
+            os.environ["UREDNI_DESKY_DATA"] = str(self.desky)  # read when the server imports
+            os.environ["UREDNI_DESKY_READONLY"] = "1"  # the volume copy is never written to
+            from uredni_desky.server import service as desky_service
+
+            desky_service().search("warm-up")
+            print(f"startup: úřední desky {self.desky.name} opened in "
+                  f"{time.monotonic() - done:.1f} s")
 
     @modal.asgi_app(label="czech-open-data")
     def serve(self):
         from czech_data_agent.hosting import http_app
 
-        return http_app()
+        if self.desky is None:
+            return http_app()
+        from uredni_desky.server import http_app as desky_app
+
+        return Combined(http_app(), desky_app())
+
+
+def _desky_data() -> Path | None:
+    """The úřední desky snapshot current on the volume, or None before the first push."""
+    pointer = DESKY / "CURRENT"
+    if not pointer.exists():
+        return None
+    version = DESKY / pointer.read_text().strip()
+    return version if (version / "index" / "meta.json").exists() else None
+
+
+class Combined:
+    """Both MCP servers in one ASGI app: /uredni-desky/... goes to úřední desky (prefix
+    removed), everything else to czech-data-agent. Runs both lifespans (their MCP session
+    managers start there)."""
+
+    def __init__(self, main, desky):
+        self.main, self.desky = main, desky
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "lifespan":
+            await receive()  # lifespan.startup
+            async with (
+                self.main.router.lifespan_context(self.main),
+                self.desky.router.lifespan_context(self.desky),
+            ):
+                await send({"type": "lifespan.startup.complete"})
+                await receive()  # lifespan.shutdown
+            await send({"type": "lifespan.shutdown.complete"})
+            return
+        path = scope.get("path", "")
+        if scope["type"] == "http" and (path == DESKY_PREFIX or path.startswith(DESKY_PREFIX + "/")):
+            if scope["method"] != "POST":
+                # Tools answer within their POST; a standing GET stream would only keep the
+                # container awake (billed). Browsers get a pointer to the project.
+                from starlette.responses import PlainTextResponse
+
+                text = ("Úřední desky MCP server (streamable HTTP, POST to this address). "
+                        "https://github.com/Hathoriel/uredni-desky\n")
+                return await PlainTextResponse(text, headers={"Allow": "POST"})(
+                    scope, receive, send)
+            inner = path[len(DESKY_PREFIX):] or "/"
+            if inner == "/":
+                inner = "/mcp"  # a client added with the bare /uredni-desky address
+            scope = {**scope, "path": inner, "raw_path": inner.encode()}
+            return await self.desky(scope, receive, send)
+        return await self.main(scope, receive, send)
