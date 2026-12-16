@@ -71,7 +71,7 @@ requirements = _requirements() if modal.is_local() else ["torch"]
 torch = next(r for r in requirements if r.startswith("torch")).split(";")[0].strip()
 image = (
     modal.Image.debian_slim(python_version="3.12")
-    .apt_install("git")
+    .apt_install("git", "poppler-utils", "tesseract-ocr", "tesseract-ocr-ces")  # get_notice reads unread PDFs
     .env(
         {
             "HF_HOME": "/hf",
