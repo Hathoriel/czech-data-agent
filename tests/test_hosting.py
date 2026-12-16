@@ -97,4 +97,5 @@ def test_worker_snapshot_matches_the_server():
     from czech_data_agent.cli import PUBLIC_MCP_URL, WORKER
 
     committed = json.loads((WORKER / "static.json").read_text(encoding="utf-8"))
+    committed.pop("desky", None)  # úřední desky' answers come from that repo's checkout
     assert committed == hosting.static_responses(PUBLIC_MCP_URL)

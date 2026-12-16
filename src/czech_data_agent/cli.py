@@ -427,8 +427,32 @@ def write_worker_snapshot() -> Path:
 
     path = WORKER / "static.json"
     snapshot = static_responses(PUBLIC_MCP_URL)
+    snapshot["desky"] = _desky_snapshot()
     path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     return path
+
+
+def _desky_snapshot() -> dict:
+    """The same answers for the úřední desky server (/uredni-desky/mcp), from its checkout
+    (UREDNI_DESKY_REPO, default ../uredni-desky): its package is not a dependency of this one,
+    so they come from `uv run --with-editable` in a separate process."""
+    import json
+    import os
+    import subprocess
+
+    repo = Path(os.environ.get("UREDNI_DESKY_REPO", WORKER.parents[2] / "uredni-desky"))
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    if (ref := os.environ.get("DESKY_REF")) and not head.startswith(ref):
+        typer.echo(f"Warning: {repo} is at {head[:8]}, the deploy uses DESKY_REF {ref[:8]}")
+    script = (
+        "import json; from czech_data_agent.hosting import mcp_snapshot; "
+        "from uredni_desky.server import mcp; print(json.dumps(mcp_snapshot(mcp)))"
+    )
+    out = subprocess.check_output(
+        ["uv", "run", "--with-editable", str(repo), "python", "-c", script],
+        cwd=WORKER.parents[1], text=True,
+    )
+    return json.loads(out)
 
 
 @app.command("publish-worker")

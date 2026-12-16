@@ -111,17 +111,14 @@ PROTOCOL_VERSIONS = ("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
 STATIC_METHODS = ("tools/list", "prompts/list", "resources/list", "resources/templates/list")
 
 
-def static_responses(public_url: str) -> dict:
-    """What the server answers to requests that do not depend on the data: the MCP handshake,
-    the lists, the landing page. deploy/cloudflare serves these itself, so directory crawlers
-    and health probes do not wake the Modal container; only tool calls reach it."""
+def mcp_snapshot(server) -> dict:
+    """What an MCP server answers to requests that do not depend on the data: the handshake
+    (for each protocol version it accepts) and the lists. deploy/cloudflare serves these."""
     from starlette.testclient import TestClient
-
-    from .server import mcp
 
     accept = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     out: dict = {"protocol_versions": [], "results": {}}
-    app = mcp.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
+    app = server.streamable_http_app(stateless_http=True, json_response=True, host="0.0.0.0")
     with TestClient(app) as client:
 
         def result(method: str, version: str | None, params: dict | None = None) -> dict:
@@ -153,7 +150,16 @@ def static_responses(public_url: str) -> dict:
             if any(a != answers[0] for a in answers):
                 raise ValueError(f"{method} differs by protocol version: store it per version")
             out["results"][method] = answers[0]
+    return out
 
+
+def static_responses(public_url: str) -> dict:
+    """What this server answers to requests that do not depend on the data: the MCP handshake,
+    the lists, the landing page. deploy/cloudflare serves these itself, so directory crawlers
+    and health probes do not wake the Modal container; only tool calls reach it."""
+    from .server import mcp
+
+    out = mcp_snapshot(mcp)
     page = (Path(__file__).parent / "static" / "index.html").read_text(encoding="utf-8")
     out["landing_html"] = page.replace("MCP_URL", html.escape(public_url))
     out["health"] = {"name": "czech-data-agent", "mcp": "/mcp"}

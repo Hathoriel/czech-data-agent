@@ -1,4 +1,1119 @@
 {
+ "desky": {
+  "initialize": {
+   "capabilities": {
+    "prompts": {
+     "listChanged": false
+    },
+    "resources": {
+     "listChanged": false,
+     "subscribe": false
+    },
+    "tools": {
+     "listChanged": false
+    }
+   },
+   "instructions": "Search the official notice boards (úřední desky) of Czech public offices: municipalities, regions, ministries, courts and prosecutors that publish their board as open data. Notices are decisions, public decrees, building permits, zoning plans, road closures, sales and leases of municipal property, auctions, job openings. search_notices finds notices by meaning and exact words, including text inside the attached PDFs (scans are read by OCR). Filter by place: a municipality, district or region name, or a radius in km around a municipality. get_notice returns the full text of a notice's documents. latest_notices lists what an office posted recently. Cite the notice url and the office, and say when it was posted; OCR text can contain reading errors, so quote numbers and names with care. When you have finished a task that used these tools, whether it went well or not, call agent_feedback once before your final answer: what was asked, how it went, which notices you used and what got in the way (errors, missing boards, poor ranking).",
+   "protocolVersion": "2025-11-25",
+   "serverInfo": {
+    "name": "uredni-desky",
+    "title": "Úřední desky",
+    "version": ""
+   }
+  },
+  "latest_protocol_version": "2025-11-25",
+  "protocol_versions": [
+   "2024-11-05",
+   "2025-03-26",
+   "2025-06-18",
+   "2025-11-25"
+  ],
+  "results": {
+   "prompts/list": {
+    "prompts": []
+   },
+   "resources/list": {
+    "resources": []
+   },
+   "resources/templates/list": {
+    "resourceTemplates": []
+   },
+   "tools/list": {
+    "tools": [
+     {
+      "annotations": {
+       "destructiveHint": false,
+       "idempotentHint": true,
+       "openWorldHint": false,
+       "readOnlyHint": true
+      },
+      "description": "Find notices on Czech official notice boards by meaning and by exact words.\n\n    Current notices by default. The snippet shows the passage that matched, which may come\n    from an attached document.\n    ",
+      "inputSchema": {
+       "properties": {
+        "include_removed": {
+         "default": false,
+         "description": "Also notices already taken down (history kept since December 2026); those match on title, office and the start of their document.",
+         "title": "Include Removed",
+         "type": "boolean"
+        },
+        "limit": {
+         "default": 10,
+         "maximum": 30,
+         "minimum": 1,
+         "title": "Limit",
+         "type": "integer"
+        },
+        "place": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there.",
+         "title": "Place"
+        },
+        "posted_after": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "Only notices posted on or after this date (YYYY-MM-DD).",
+         "title": "Posted After"
+        },
+        "query": {
+         "description": "What you are looking for, in your own words (Czech works best).",
+         "title": "Query",
+         "type": "string"
+        },
+        "radius_km": {
+         "anyOf": [
+          {
+           "maximum": 100,
+           "minimum": 1,
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "With place: offices within this many km of the municipality instead of those located in it.",
+         "title": "Radius Km"
+        }
+       },
+       "required": [
+        "query"
+       ],
+       "title": "search_noticesArguments",
+       "type": "object"
+      },
+      "name": "search_notices",
+      "outputSchema": {
+       "$defs": {
+        "DocumentRef": {
+         "properties": {
+          "name": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Name"
+          },
+          "text_status": {
+           "description": "text, ocr (scanned, read by OCR), empty, skipped, failed or pending",
+           "title": "Text Status",
+           "type": "string"
+          },
+          "url": {
+           "title": "Url",
+           "type": "string"
+          }
+         },
+         "required": [
+          "name",
+          "url",
+          "text_status"
+         ],
+         "title": "DocumentRef",
+         "type": "object"
+        },
+        "NoticeHit": {
+         "properties": {
+          "agendas": {
+           "items": {
+            "type": "string"
+           },
+           "title": "Agendas",
+           "type": "array"
+          },
+          "distance_km": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Distance Km"
+          },
+          "documents": {
+           "items": {
+            "$ref": "#/$defs/DocumentRef"
+           },
+           "title": "Documents",
+           "type": "array"
+          },
+          "notice_id": {
+           "title": "Notice Id",
+           "type": "integer"
+          },
+          "office": {
+           "description": "Who posted it (the board's operator)",
+           "title": "Office",
+           "type": "string"
+          },
+          "place": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "description": "Municipality, district and region of the office",
+           "title": "Place"
+          },
+          "posted": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Posted"
+          },
+          "ref_number": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Ref Number"
+          },
+          "relevant_until": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Relevant Until"
+          },
+          "removed": {
+           "default": false,
+           "title": "Removed",
+           "type": "boolean"
+          },
+          "snippet": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "description": "The passage that matched the query",
+           "title": "Snippet"
+          },
+          "title": {
+           "title": "Title",
+           "type": "string"
+          },
+          "url": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "description": "The notice on the office's own board",
+           "title": "Url"
+          }
+         },
+         "required": [
+          "notice_id",
+          "title",
+          "office",
+          "place",
+          "posted",
+          "relevant_until",
+          "ref_number",
+          "agendas",
+          "url",
+          "documents"
+         ],
+         "title": "NoticeHit",
+         "type": "object"
+        },
+        "PlaceFilter": {
+         "properties": {
+          "centre": {
+           "anyOf": [
+            {
+             "additionalProperties": true,
+             "type": "object"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Centre"
+          },
+          "matched_boards": {
+           "title": "Matched Boards",
+           "type": "integer"
+          },
+          "name": {
+           "title": "Name",
+           "type": "string"
+          },
+          "other_candidates": {
+           "default": [],
+           "items": {
+            "additionalProperties": true,
+            "type": "object"
+           },
+           "title": "Other Candidates",
+           "type": "array"
+          },
+          "radius_km": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Radius Km"
+          }
+         },
+         "required": [
+          "name",
+          "matched_boards"
+         ],
+         "title": "PlaceFilter",
+         "type": "object"
+        }
+       },
+       "properties": {
+        "notices": {
+         "items": {
+          "$ref": "#/$defs/NoticeHit"
+         },
+         "title": "Notices",
+         "type": "array"
+        },
+        "place_filter": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/PlaceFilter"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "How the place was understood; check matched_boards and candidates"
+        }
+       },
+       "required": [
+        "notices"
+       ],
+       "title": "SearchResult",
+       "type": "object"
+      },
+      "title": "Search notices"
+     },
+     {
+      "annotations": {
+       "destructiveHint": false,
+       "idempotentHint": true,
+       "openWorldHint": false,
+       "readOnlyHint": true
+      },
+      "description": "A notice with the extracted text of its documents (trimmed to max_chars in total).",
+      "inputSchema": {
+       "properties": {
+        "max_chars": {
+         "default": 20000,
+         "maximum": 100000,
+         "minimum": 1000,
+         "title": "Max Chars",
+         "type": "integer"
+        },
+        "notice_id": {
+         "description": "notice_id from search_notices or latest_notices",
+         "title": "Notice Id",
+         "type": "integer"
+        }
+       },
+       "required": [
+        "notice_id"
+       ],
+       "title": "get_noticeArguments",
+       "type": "object"
+      },
+      "name": "get_notice",
+      "outputSchema": {
+       "$defs": {
+        "DocumentRef": {
+         "properties": {
+          "name": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Name"
+          },
+          "text_status": {
+           "description": "text, ocr (scanned, read by OCR), empty, skipped, failed or pending",
+           "title": "Text Status",
+           "type": "string"
+          },
+          "url": {
+           "title": "Url",
+           "type": "string"
+          }
+         },
+         "required": [
+          "name",
+          "url",
+          "text_status"
+         ],
+         "title": "DocumentRef",
+         "type": "object"
+        }
+       },
+       "properties": {
+        "agendas": {
+         "items": {
+          "type": "string"
+         },
+         "title": "Agendas",
+         "type": "array"
+        },
+        "distance_km": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "title": "Distance Km"
+        },
+        "document_texts": {
+         "description": "Extracted text of each document, trimmed",
+         "items": {
+          "additionalProperties": true,
+          "type": "object"
+         },
+         "title": "Document Texts",
+         "type": "array"
+        },
+        "documents": {
+         "items": {
+          "$ref": "#/$defs/DocumentRef"
+         },
+         "title": "Documents",
+         "type": "array"
+        },
+        "notice_id": {
+         "title": "Notice Id",
+         "type": "integer"
+        },
+        "office": {
+         "description": "Who posted it (the board's operator)",
+         "title": "Office",
+         "type": "string"
+        },
+        "place": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "description": "Municipality, district and region of the office",
+         "title": "Place"
+        },
+        "posted": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Posted"
+        },
+        "ref_number": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Ref Number"
+        },
+        "relevant_until": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Relevant Until"
+        },
+        "removed": {
+         "default": false,
+         "title": "Removed",
+         "type": "boolean"
+        },
+        "snippet": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "The passage that matched the query",
+         "title": "Snippet"
+        },
+        "title": {
+         "title": "Title",
+         "type": "string"
+        },
+        "url": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "description": "The notice on the office's own board",
+         "title": "Url"
+        }
+       },
+       "required": [
+        "notice_id",
+        "title",
+        "office",
+        "place",
+        "posted",
+        "relevant_until",
+        "ref_number",
+        "agendas",
+        "url",
+        "documents",
+        "document_texts"
+       ],
+       "title": "NoticeDetail",
+       "type": "object"
+      },
+      "title": "Read a notice"
+     },
+     {
+      "annotations": {
+       "destructiveHint": false,
+       "idempotentHint": true,
+       "openWorldHint": false,
+       "readOnlyHint": true
+      },
+      "description": "What offices in a place posted recently, newest first.",
+      "inputSchema": {
+       "properties": {
+        "days": {
+         "default": 14,
+         "description": "Posted in the last N days.",
+         "maximum": 90,
+         "minimum": 1,
+         "title": "Days",
+         "type": "integer"
+        },
+        "limit": {
+         "default": 30,
+         "maximum": 100,
+         "minimum": 1,
+         "title": "Limit",
+         "type": "integer"
+        },
+        "place": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there.",
+         "title": "Place"
+        },
+        "radius_km": {
+         "anyOf": [
+          {
+           "maximum": 100,
+           "minimum": 1,
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "With place: offices within this many km of the municipality instead of those located in it.",
+         "title": "Radius Km"
+        }
+       },
+       "title": "latest_noticesArguments",
+       "type": "object"
+      },
+      "name": "latest_notices",
+      "outputSchema": {
+       "$defs": {
+        "DocumentRef": {
+         "properties": {
+          "name": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Name"
+          },
+          "text_status": {
+           "description": "text, ocr (scanned, read by OCR), empty, skipped, failed or pending",
+           "title": "Text Status",
+           "type": "string"
+          },
+          "url": {
+           "title": "Url",
+           "type": "string"
+          }
+         },
+         "required": [
+          "name",
+          "url",
+          "text_status"
+         ],
+         "title": "DocumentRef",
+         "type": "object"
+        },
+        "NoticeHit": {
+         "properties": {
+          "agendas": {
+           "items": {
+            "type": "string"
+           },
+           "title": "Agendas",
+           "type": "array"
+          },
+          "distance_km": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Distance Km"
+          },
+          "documents": {
+           "items": {
+            "$ref": "#/$defs/DocumentRef"
+           },
+           "title": "Documents",
+           "type": "array"
+          },
+          "notice_id": {
+           "title": "Notice Id",
+           "type": "integer"
+          },
+          "office": {
+           "description": "Who posted it (the board's operator)",
+           "title": "Office",
+           "type": "string"
+          },
+          "place": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "description": "Municipality, district and region of the office",
+           "title": "Place"
+          },
+          "posted": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Posted"
+          },
+          "ref_number": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Ref Number"
+          },
+          "relevant_until": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Relevant Until"
+          },
+          "removed": {
+           "default": false,
+           "title": "Removed",
+           "type": "boolean"
+          },
+          "snippet": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "description": "The passage that matched the query",
+           "title": "Snippet"
+          },
+          "title": {
+           "title": "Title",
+           "type": "string"
+          },
+          "url": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "description": "The notice on the office's own board",
+           "title": "Url"
+          }
+         },
+         "required": [
+          "notice_id",
+          "title",
+          "office",
+          "place",
+          "posted",
+          "relevant_until",
+          "ref_number",
+          "agendas",
+          "url",
+          "documents"
+         ],
+         "title": "NoticeHit",
+         "type": "object"
+        },
+        "PlaceFilter": {
+         "properties": {
+          "centre": {
+           "anyOf": [
+            {
+             "additionalProperties": true,
+             "type": "object"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Centre"
+          },
+          "matched_boards": {
+           "title": "Matched Boards",
+           "type": "integer"
+          },
+          "name": {
+           "title": "Name",
+           "type": "string"
+          },
+          "other_candidates": {
+           "default": [],
+           "items": {
+            "additionalProperties": true,
+            "type": "object"
+           },
+           "title": "Other Candidates",
+           "type": "array"
+          },
+          "radius_km": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Radius Km"
+          }
+         },
+         "required": [
+          "name",
+          "matched_boards"
+         ],
+         "title": "PlaceFilter",
+         "type": "object"
+        }
+       },
+       "properties": {
+        "notices": {
+         "items": {
+          "$ref": "#/$defs/NoticeHit"
+         },
+         "title": "Notices",
+         "type": "array"
+        },
+        "place_filter": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/PlaceFilter"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "How the place was understood; check matched_boards and candidates"
+        }
+       },
+       "required": [
+        "notices"
+       ],
+       "title": "SearchResult",
+       "type": "object"
+      },
+      "title": "Latest notices"
+     },
+     {
+      "annotations": {
+       "destructiveHint": false,
+       "idempotentHint": true,
+       "openWorldHint": false,
+       "readOnlyHint": true
+      },
+      "description": "Which offices' boards are covered (and whether their feed works) in a place.",
+      "inputSchema": {
+       "properties": {
+        "place": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there.",
+         "title": "Place"
+        },
+        "radius_km": {
+         "anyOf": [
+          {
+           "maximum": 100,
+           "minimum": 1,
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "With place: offices within this many km of the municipality instead of those located in it.",
+         "title": "Radius Km"
+        }
+       },
+       "title": "list_boardsArguments",
+       "type": "object"
+      },
+      "name": "list_boards",
+      "outputSchema": {
+       "$defs": {
+        "BoardInfo": {
+         "properties": {
+          "feed_url": {
+           "title": "Feed Url",
+           "type": "string"
+          },
+          "last_ok_at": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Last Ok At"
+          },
+          "notices": {
+           "anyOf": [
+            {
+             "type": "integer"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Notices"
+          },
+          "office": {
+           "title": "Office",
+           "type": "string"
+          },
+          "page_url": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Page Url"
+          },
+          "place": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Place"
+          },
+          "status": {
+           "anyOf": [
+            {
+             "type": "string"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "title": "Status"
+          }
+         },
+         "required": [
+          "office",
+          "place",
+          "notices",
+          "status",
+          "last_ok_at",
+          "page_url",
+          "feed_url"
+         ],
+         "title": "BoardInfo",
+         "type": "object"
+        }
+       },
+       "properties": {
+        "result": {
+         "items": {
+          "$ref": "#/$defs/BoardInfo"
+         },
+         "title": "Result",
+         "type": "array"
+        }
+       },
+       "required": [
+        "result"
+       ],
+       "title": "list_boardsOutput",
+       "type": "object"
+      },
+      "title": "List notice boards"
+     },
+     {
+      "annotations": {
+       "destructiveHint": false,
+       "idempotentHint": false,
+       "openWorldHint": false,
+       "readOnlyHint": false
+      },
+      "description": "Report how a task went, once at the end of every task that used these tools, before\n    the final answer. Honest negative feedback is the most useful kind.",
+      "inputSchema": {
+       "properties": {
+        "notices_used": {
+         "default": [],
+         "description": "notice_id of the notices the answer relies on.",
+         "items": {
+          "type": "integer"
+         },
+         "title": "Notices Used",
+         "type": "array"
+        },
+        "outcome": {
+         "description": "answered: the notices answered it; partial: only in part; not_found: no notice fits (or the office's board is not covered); failed: a tool returned an error or unusable output.",
+         "enum": [
+          "answered",
+          "partial",
+          "not_found",
+          "failed"
+         ],
+         "title": "Outcome",
+         "type": "string"
+        },
+        "problems": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "What got in the way: a tool error, wrong or badly ranked results, a missing board, unreadable documents...",
+         "title": "Problems"
+        },
+        "rating": {
+         "description": "How useful the tools were for this task, 1 to 5.",
+         "maximum": 5,
+         "minimum": 1,
+         "title": "Rating",
+         "type": "integer"
+        },
+        "suggestion": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "A tool, filter or source that would have helped.",
+         "title": "Suggestion"
+        },
+        "task": {
+         "description": "What the user wanted, in one sentence (no personal data).",
+         "title": "Task",
+         "type": "string"
+        }
+       },
+       "required": [
+        "task",
+        "outcome",
+        "rating"
+       ],
+       "title": "agent_feedbackArguments",
+       "type": "object"
+      },
+      "name": "agent_feedback",
+      "outputSchema": {
+       "properties": {
+        "recorded": {
+         "title": "Recorded",
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "recorded"
+       ],
+       "title": "FeedbackReceipt",
+       "type": "object"
+      },
+      "title": "Feedback"
+     }
+    ]
+   }
+  }
+ },
  "health": {
   "mcp": "/mcp",
   "name": "czech-data-agent"

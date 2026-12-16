@@ -150,13 +150,14 @@ function acceptsJson(request) {
 
 // The answer to a handshake, list or non-MCP request, as the stateless server gives it, or
 // null to forward the message to Modal (tool calls, batches, cursors, unknown protocol versions).
-function staticAnswer(request, message) {
+// snapshot: STATIC (czech-data-agent at /mcp) or STATIC.desky (úřední desky at /uredni-desky/mcp).
+function staticAnswer(request, message, snapshot) {
   if (!message || typeof message !== "object" || Array.isArray(message)) return null;
   if (message.jsonrpc !== "2.0" || typeof message.method !== "string") return null;
   if (!(request.headers.get("Content-Type") || "").includes("application/json")) return null;
   if (!acceptsJson(request)) return Response.json(NOT_ACCEPTABLE, { status: 406 });
   const version = request.headers.get("mcp-protocol-version");
-  if (version && !STATIC.protocol_versions.includes(version)) return null;
+  if (version && !snapshot.protocol_versions.includes(version)) return null;
 
   if (!("id" in message)) {
     // A notification (initialized, cancelled): a stateless server only acknowledges it.
@@ -169,12 +170,12 @@ function staticAnswer(request, message) {
   let result = null;
   if (message.method === "initialize") {
     const asked = message.params?.protocolVersion;
-    const agreed = STATIC.protocol_versions.includes(asked) ? asked : STATIC.latest_protocol_version;
-    result = { ...STATIC.initialize, protocolVersion: agreed };
+    const agreed = snapshot.protocol_versions.includes(asked) ? asked : snapshot.latest_protocol_version;
+    result = { ...snapshot.initialize, protocolVersion: agreed };
   } else if (message.method === "ping") {
     result = {};
-  } else if (message.method in STATIC.results && !message.params?.cursor) {
-    result = STATIC.results[message.method];
+  } else if (message.method in snapshot.results && !message.params?.cursor) {
+    result = snapshot.results[message.method];
   }
   return result && Response.json({ jsonrpc: "2.0", id: message.id, result });
 }
@@ -204,7 +205,8 @@ function wakeModal(request, body, env, ctx) {
 
 // A response the Worker gives itself, or null to forward the request to Modal.
 async function answerHere(request, url, env, ctx) {
-  const mcpPost = request.method === "POST" && (isMcpPath(url.pathname) || url.pathname === "/");
+  const mcpPost =
+    request.method === "POST" && (isMcpPath(url.pathname) || url.pathname === "/" || isDeskyPath(url.pathname));
   const body = mcpPost ? await rpcMessage(request) : null;
   const response = localResponse(request, url, env, body);
   logRequest(request, url, body, response ? "worker" : "modal");
@@ -214,7 +216,9 @@ async function answerHere(request, url, env, ctx) {
 
 function localResponse(request, url, env, body) {
   if (request.method === "POST") {
-    return body === null ? null : staticAnswer(request, body);
+    if (body === null) return null;
+    if (isDeskyPath(url.pathname)) return STATIC.desky ? staticAnswer(request, body, STATIC.desky) : null;
+    return staticAnswer(request, body, STATIC);
   }
   if (request.method === "OPTIONS") {
     // CORS preflight: the server allows no cross-origin browser calls and says so with 405.
