@@ -8,6 +8,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import typer
 
 from .catalog import (
@@ -126,7 +127,15 @@ def refresh(
         return
     paths = Paths()
     current = _read_info(paths).get("catalog_published_at")
-    latest = published_at()
+    try:
+        latest = published_at()
+    except httpx.HTTPError as e:
+        # data.gov.cz down or misconfigured (2026-12-15: its new CDN served a *.azureedge.net
+        # certificate and 404s): keep serving the catalog we have and try again next night.
+        typer.echo(f"data.gov.cz unreachable ({e}); keeping the catalog of {current}.")
+        if push and not _pushed(paths):
+            _push_index(paths)
+        raise typer.Exit(CATALOG_UNREACHABLE) from None
     if not force and current and current == latest:
         typer.echo(f"Catalog unchanged (published {current}).")
         if push and not _pushed(paths):  # the last push failed
@@ -152,6 +161,7 @@ def refresh(
 
 
 UPGRADE_PER_NIGHT = 500
+CATALOG_UNREACHABLE = 75  # EX_TEMPFAIL: shows in `launchctl list` without a traceback
 WARM_COUNT = 25
 WARM_MAX_MB = 1500
 
@@ -450,7 +460,8 @@ def _desky_snapshot() -> dict:
     )
     out = subprocess.check_output(
         ["uv", "run", "--with-editable", str(repo), "python", "-c", script],
-        cwd=WORKER.parents[1], text=True,
+        cwd=WORKER.parents[1],
+        text=True,
     )
     return json.loads(out)
 
