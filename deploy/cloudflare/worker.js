@@ -9,6 +9,8 @@ import STATIC from "./static.json";
 import DESKY_PAGE from "./uredni-desky.html";
 import DESKY_VIDEO from "./desky/video.mp4";
 import DESKY_POSTER from "./desky/poster.jpg";
+import DESKY_WHO_VIDEO from "./desky/who.mp4";
+import DESKY_WHO_POSTER from "./desky/who.jpg";
 import DESKY_CARD from "./desky/card.png";
 
 // Tool calls go to env.ORIGIN (the always-on Oracle VM, deploy/oracle) when it is set, and to
@@ -220,6 +222,8 @@ async function answerHere(request, url, env, ctx) {
 const DESKY_FILES = {
   "/uredni-desky/video.mp4": [DESKY_VIDEO, "video/mp4"],
   "/uredni-desky/poster.jpg": [DESKY_POSTER, "image/jpeg"],
+  "/uredni-desky/who.mp4": [DESKY_WHO_VIDEO, "video/mp4"],
+  "/uredni-desky/who.jpg": [DESKY_WHO_POSTER, "image/jpeg"],
   "/uredni-desky/card.png": [DESKY_CARD, "image/png"],
 };
 

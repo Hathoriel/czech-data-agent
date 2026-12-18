@@ -41,6 +41,8 @@
   section { margin-top: clamp(80px, 11vw, 136px); }
 
   .film { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 620px); gap: 56px; align-items: center; }
+  .film.flip { grid-template-columns: minmax(0, 620px) minmax(0, 1fr); }
+  .film.flip video { order: -1; }
   .film p { margin-top: 20px; max-width: 24em; }
   .film video { display: block; width: 100%; aspect-ratio: 1; border: 2px solid var(--ink); background: var(--bg); }
 
@@ -84,7 +86,8 @@
   @media (max-width: 860px) {
     .wrap { padding: 0 20px; }
     .film { gap: 28px; }
-    .film, .result, .connect, .more { grid-template-columns: minmax(0, 1fr); }
+    .film.flip video { order: 0; }
+    .film, .film.flip, .result, .connect, .more { grid-template-columns: minmax(0, 1fr); }
     .result { gap: 28px; align-content: center; }
     .kinds { grid-template-columns: 1fr; gap: 20px; }
     .doc { padding: 24px 20px; font-size: 13.5px; }
@@ -107,7 +110,7 @@
   <section class="film">
     <div>
       <h2>From 6,000 boards to one answer</h2>
-      <p>A permit for battery storage, found in a 14-page decision on the board of Spořice. The video takes 34 seconds and has no sound.</p>
+      <p>A permit for battery storage, found in a 14-page decision on the board of Spořice.</p>
     </div>
     <video controls muted playsinline preload="metadata" poster="/uredni-desky/poster.jpg" src="/uredni-desky/video.mp4" aria-label="A question about battery storage permits narrows 368,000 notices down to one, shown with its source document"></video>
   </section>
@@ -162,6 +165,14 @@
       </div>
     </div>
     <p class="small" style="margin-top:24px">Real results from this server, December 2026.</p>
+  </section>
+
+  <section class="film flip">
+    <div>
+      <h2>Who it helps</h2>
+      <p>Families looking for land, commuters, journalists, energy analysts and people looking for work. Four real questions and their answers.</p>
+    </div>
+    <video controls muted playsinline preload="metadata" poster="/uredni-desky/who.jpg" src="/uredni-desky/who.mp4" aria-label="Four people’s questions about land, road closures, battery storage permits and jobs, each with the answer found on a notice board"></video>
   </section>
 
   <section>
