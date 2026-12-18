@@ -115,6 +115,8 @@ function logRequest(request, url, body, answeredBy) {
 }
 
 const isMcpPath = (path) => path === "/mcp" || path === "/mcp/";
+// Short addresses of the úřední desky server; all of them mean /uredni-desky/mcp.
+const DESKY_ALIASES = new Set(["/desky", "/desky/", "/desky/mcp", "/desky/mcp/", "/uredni-desky", "/uredni-desky/"]);
 const isDeskyPath = (path) => ["/uredni-desky", "/uredni-desky/", "/uredni-desky/mcp", "/uredni-desky/mcp/"].includes(path);
 
 // What the server's GET routes answer (hosting.py): MCP clients asking /mcp for an event
@@ -298,6 +300,7 @@ function localResponse(request, url, env, body) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (DESKY_ALIASES.has(url.pathname)) url.pathname = "/uredni-desky/mcp";
     const local = await answerHere(request, url, env, ctx);
     if (local) return local;
     const headers = new Headers(request.headers);
