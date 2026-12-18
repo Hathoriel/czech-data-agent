@@ -3,8 +3,7 @@
 Usage: uvx --with modal python deploy/push_index.py DATA_DIR
 
 The files go into a new version folder of the `czech-open-data-index` volume, then CURRENT is
-pointed at it (the same layout `refresh_data` in modal_app.py writes). Server containers copy
-the current version when they start, so the next cold start serves the new index.
+pointed at it. Server containers copy the current version when they start, so the next cold start serves the new index.
 """
 
 import fnmatch

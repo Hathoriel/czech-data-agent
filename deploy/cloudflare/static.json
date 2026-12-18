@@ -47,7 +47,7 @@
        "openWorldHint": false,
        "readOnlyHint": true
       },
-      "description": "Find notices on Czech official notice boards by meaning and by exact words.\n\n    Current notices by default. The snippet shows the passage that matched, which may come\n    from an attached document.\n    ",
+      "description": "Find notices on Czech official notice boards by meaning and by exact words.\n\n    Current notices by default. The snippet shows the passage that matched, which may come\n    from an attached document. For more results, call again with offset.\n    ",
       "inputSchema": {
        "properties": {
         "include_removed": {
@@ -63,6 +63,29 @@
          "title": "Limit",
          "type": "integer"
         },
+        "max_per_office": {
+         "anyOf": [
+          {
+           "maximum": 10,
+           "minimum": 1,
+           "type": "integer"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null,
+         "description": "At most this many notices from one office. Use 1 for a question over many offices (e.g. 'which municipalities in the district…'), so each office appears once.",
+         "title": "Max Per Office"
+        },
+        "offset": {
+         "default": 0,
+         "description": "Skip this many results: the next page.",
+         "maximum": 300,
+         "minimum": 0,
+         "title": "Offset",
+         "type": "integer"
+        },
         "place": {
          "anyOf": [
           {
@@ -73,7 +96,7 @@
           }
          ],
          "default": null,
-         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there.",
+         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there. A bare name is the municipality ('Blansko' is the town, 'okres Blansko' the district). Where several municipalities share the name, one is chosen and the others are in place_filter.other_candidates: name one as 'Rudice, okres Uherské Hradiště'.",
          "title": "Place"
         },
         "posted_after": {
@@ -133,7 +156,7 @@
            "title": "Name"
           },
           "text_status": {
-           "description": "text, ocr (scanned, read by OCR), empty, skipped, failed or pending",
+           "description": "text, ocr (scanned, read by OCR), scan (waiting for OCR), empty, skipped, failed or pending",
            "title": "Text Status",
            "type": "string"
           },
@@ -302,11 +325,13 @@
            "type": "integer"
           },
           "name": {
+           "description": "The place as understood, e.g. 'Rudice, okres Blansko'",
            "title": "Name",
            "type": "string"
           },
           "other_candidates": {
            "default": [],
+           "description": "Other places of that name (or the district of that name): pass a candidate's query as place to search there instead",
            "items": {
             "additionalProperties": true,
             "type": "object"
@@ -371,7 +396,7 @@
        "openWorldHint": false,
        "readOnlyHint": true
       },
-      "description": "A notice with the extracted text of its documents (trimmed to max_chars in total).",
+      "description": "A notice with the extracted text of its documents.\n\n    max_chars is shared fairly: every document gets its part, and what a short one leaves\n    goes to the longer ones (truncated says which were cut). A document with a hint is\n    mostly a picture (drawing, map, plan): its text is not its content, open its url.\n    ",
       "inputSchema": {
        "properties": {
         "max_chars": {
@@ -410,7 +435,7 @@
            "title": "Name"
           },
           "text_status": {
-           "description": "text, ocr (scanned, read by OCR), empty, skipped, failed or pending",
+           "description": "text, ocr (scanned, read by OCR), scan (waiting for OCR), empty, skipped, failed or pending",
            "title": "Text Status",
            "type": "string"
           },
@@ -606,7 +631,7 @@
           }
          ],
          "default": null,
-         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there.",
+         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there. A bare name is the municipality ('Blansko' is the town, 'okres Blansko' the district). Where several municipalities share the name, one is chosen and the others are in place_filter.other_candidates: name one as 'Rudice, okres Uherské Hradiště'.",
          "title": "Place"
         },
         "radius_km": {
@@ -645,7 +670,7 @@
            "title": "Name"
           },
           "text_status": {
-           "description": "text, ocr (scanned, read by OCR), empty, skipped, failed or pending",
+           "description": "text, ocr (scanned, read by OCR), scan (waiting for OCR), empty, skipped, failed or pending",
            "title": "Text Status",
            "type": "string"
           },
@@ -814,11 +839,13 @@
            "type": "integer"
           },
           "name": {
+           "description": "The place as understood, e.g. 'Rudice, okres Blansko'",
            "title": "Name",
            "type": "string"
           },
           "other_candidates": {
            "default": [],
+           "description": "Other places of that name (or the district of that name): pass a candidate's query as place to search there instead",
            "items": {
             "additionalProperties": true,
             "type": "object"
@@ -896,7 +923,7 @@
           }
          ],
          "default": null,
-         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there.",
+         "description": "Municipality, district or region, e.g. 'Chrudim', 'okres Blansko', 'Jihomoravský kraj'. Matches the offices located there. A bare name is the municipality ('Blansko' is the town, 'okres Blansko' the district). Where several municipalities share the name, one is chosen and the others are in place_filter.other_candidates: name one as 'Rudice, okres Uherské Hradiště'.",
          "title": "Place"
         },
         "radius_km": {
@@ -998,21 +1025,93 @@
          ],
          "title": "BoardInfo",
          "type": "object"
+        },
+        "PlaceFilter": {
+         "properties": {
+          "centre": {
+           "anyOf": [
+            {
+             "additionalProperties": true,
+             "type": "object"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Centre"
+          },
+          "matched_boards": {
+           "title": "Matched Boards",
+           "type": "integer"
+          },
+          "name": {
+           "description": "The place as understood, e.g. 'Rudice, okres Blansko'",
+           "title": "Name",
+           "type": "string"
+          },
+          "other_candidates": {
+           "default": [],
+           "description": "Other places of that name (or the district of that name): pass a candidate's query as place to search there instead",
+           "items": {
+            "additionalProperties": true,
+            "type": "object"
+           },
+           "title": "Other Candidates",
+           "type": "array"
+          },
+          "radius_km": {
+           "anyOf": [
+            {
+             "type": "number"
+            },
+            {
+             "type": "null"
+            }
+           ],
+           "default": null,
+           "title": "Radius Km"
+          }
+         },
+         "required": [
+          "name",
+          "matched_boards"
+         ],
+         "title": "PlaceFilter",
+         "type": "object"
         }
        },
        "properties": {
-        "result": {
+        "boards": {
          "items": {
           "$ref": "#/$defs/BoardInfo"
          },
-         "title": "Result",
+         "title": "Boards",
          "type": "array"
+        },
+        "place_filter": {
+         "anyOf": [
+          {
+           "$ref": "#/$defs/PlaceFilter"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "default": null
+        },
+        "summary": {
+         "additionalProperties": true,
+         "description": "boards, ok, broken and a count by feed status",
+         "title": "Summary",
+         "type": "object"
         }
        },
        "required": [
-        "result"
+        "summary",
+        "boards"
        ],
-       "title": "list_boardsOutput",
+       "title": "BoardsResult",
        "type": "object"
       },
       "title": "List notice boards"

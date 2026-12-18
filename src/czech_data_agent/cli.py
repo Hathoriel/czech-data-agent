@@ -109,22 +109,12 @@ def index(model: str = typer.Option(DEFAULT_MODEL, help="Hugging Face embedding 
 @app.command()
 def refresh(
     force: bool = typer.Option(False, help="Rebuild even if the catalog is unchanged."),
-    hosted: bool = typer.Option(False, help="Run it on the public server instead of here."),
     push: bool = typer.Option(
         False, help="Upload the rebuilt index to the public server (`modal token new`)."
     ),
 ):
     """Rebuild everything if data.gov.cz has published a newer catalog. Safe to run from cron:
     deploy/launchd runs `refresh --push` every night on the maintainer's Mac."""
-    if hosted:
-        import subprocess
-
-        call = (
-            "import modal; f = modal.Function.from_name('czech-open-data', 'refresh_data'); "
-            f"print(f.remote(force={force}))"
-        )
-        subprocess.run(["uvx", "--with", "modal", "python", "-c", call], check=True)
-        return
     paths = Paths()
     current = _read_info(paths).get("catalog_published_at")
     try:
