@@ -7,6 +7,9 @@
 import STATIC from "./static.json";
 // The page of the úřední desky server, which runs in the same Modal container at /uredni-desky/mcp.
 import DESKY_PAGE from "./uredni-desky.html";
+import DESKY_VIDEO from "./desky/video.mp4";
+import DESKY_POSTER from "./desky/poster.jpg";
+import DESKY_CARD from "./desky/card.png";
 
 // Tool calls go to env.ORIGIN (the always-on Oracle VM, deploy/oracle) when it is set, and to
 // Modal when it is not or when the VM does not answer (down, restarting after a nightly push).
@@ -214,6 +217,26 @@ async function answerHere(request, url, env, ctx) {
   return response;
 }
 
+const DESKY_FILES = {
+  "/uredni-desky/video.mp4": [DESKY_VIDEO, "video/mp4"],
+  "/uredni-desky/poster.jpg": [DESKY_POSTER, "image/jpeg"],
+  "/uredni-desky/card.png": [DESKY_CARD, "image/png"],
+};
+
+// Safari plays a video only from a server that answers byte ranges.
+function fileResponse(request, [data, type]) {
+  const size = data.byteLength;
+  const headers = { "Content-Type": type, "Accept-Ranges": "bytes", "Cache-Control": "public, max-age=86400" };
+  const body = (start, end) => (request.method === "HEAD" ? null : data.slice(start, end));
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("Range") || "");
+  if (!range || (!range[1] && !range[2])) return new Response(body(0, size), { headers });
+  const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+  const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+  if (start > end) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } });
+  headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
+  return new Response(body(start, end + 1), { status: 206, headers });
+}
+
 function localResponse(request, url, env, body) {
   if (request.method === "POST") {
     if (body === null) return null;
@@ -223,6 +246,9 @@ function localResponse(request, url, env, body) {
   if (request.method === "OPTIONS") {
     // CORS preflight: the server allows no cross-origin browser calls and says so with 405.
     return Response.json({ detail: "Method Not Allowed" }, { status: 405, headers: { Allow: "GET, POST, DELETE" } });
+  }
+  if (["GET", "HEAD"].includes(request.method) && DESKY_FILES[url.pathname]) {
+    return fileResponse(request, DESKY_FILES[url.pathname]);
   }
   if (["GET", "HEAD"].includes(request.method) && isDeskyPath(url.pathname)) {
     if ((request.headers.get("Accept") || "").includes("text/event-stream")) {
