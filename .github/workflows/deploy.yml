@@ -1,0 +1,59 @@
+name: deploy
+# Deploys the public server: Modal (both MCP servers) + the Cloudflare Worker in front of it.
+# Run by hand from the Actions tab. Secrets: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET
+# (`modal token new`), CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template),
+# CLOUDFLARE_ACCOUNT_ID.
+on:
+  workflow_dispatch:
+    inputs:
+      desky_ref:
+        description: "uredni-desky commit or branch to serve at /desky"
+        default: master
+        required: true
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: write # commits the refreshed Worker snapshot
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      UREDNI_DESKY_REPO: ${{ github.workspace }}/uredni-desky
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: czech-data-agent
+          fetch-depth: 0 # publish checks the commit is on the remote
+      - uses: actions/checkout@v4
+        with:
+          repository: Hathoriel/uredni-desky
+          ref: ${{ inputs.desky_ref }}
+          path: uredni-desky
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tests
+        working-directory: czech-data-agent
+        run: uv sync --frozen && uv run pytest -q --deselect tests/test_hosting.py::test_worker_snapshot_matches_the_server
+      - name: Deploy Modal + Worker
+        working-directory: czech-data-agent
+        run: |
+          export DESKY_REF=$(git -C ../uredni-desky rev-parse HEAD)
+          uv run czech-data-agent publish
+      - name: Commit the Worker snapshot
+        working-directory: czech-data-agent
+        run: |
+          git diff --quiet deploy/cloudflare/static.json && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Worker snapshot after deploy" && git push
