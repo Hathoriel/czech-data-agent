@@ -56,7 +56,8 @@ def _install_spatial() -> None:
     here so the first map query does not wait for it."""
     import duckdb
 
-    duckdb.connect().execute("INSTALL spatial")
+    extensions = os.environ["CZECH_DATA_AGENT_DUCKDB_EXTENSIONS"]
+    duckdb.connect(config={"extension_directory": extensions}).execute("INSTALL spatial")
 
 
 def _download_data() -> None:
@@ -80,6 +81,8 @@ image = (
             "CZECH_DATA_AGENT_DOWNLOAD_TIMEOUT_S": "240",
             "CZECH_DATA_AGENT_MAX_DATA_JOBS": "3",
             "CZECH_DATA_AGENT_DUCKDB_MEMORY": "1GB",
+            # HOME is unset at run time, so ~/.duckdb is no place for the spatial extension
+            "CZECH_DATA_AGENT_DUCKDB_EXTENSIONS": "/duckdb-extensions",
             "TOKENIZERS_PARALLELISM": "false",
             "PYTHONUNBUFFERED": "1",  # refresh progress shows up in the logs as it happens
             "CZECH_DATA_AGENT_USAGE_DIR": "/usage",

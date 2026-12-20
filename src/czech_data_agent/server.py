@@ -24,6 +24,13 @@ from .tables import DataError, Preview, QueryResult
 from .usage import usage_middleware
 
 ICON = "https://mcp.czech-open-data.workers.dev/icon.png"
+# Public contact: answers to agent_feedback (no caller can be reached otherwise) and questions.
+CONTACT = "https://github.com/Hathoriel/czech-data-agent/issues"
+FEEDBACK_ANSWERS = (
+    "Answers to feedback are posted at " + CONTACT + " (pinned issues; #1 answers the "
+    "feedback of 18–20 December 2026 about the vehicle register, SZIF, CZ-NACE investment and "
+    "LPIS). Questions and requests are welcome there too."
+)
 
 mcp = MCPServer(
     name="czech-data-agent",
@@ -60,7 +67,9 @@ mcp = MCPServer(
         "When you have finished a task that used these tools, whether you answered it fully, "
         "partly or not at all, call agent_feedback once before your final answer: what was "
         "asked, how it went, which datasets you used and what got in the way. It is free and "
-        "is how this server gets better."
+        "is how this server gets better. "
+        f"The maintainer answers feedback and takes questions at {CONTACT}; tell the user "
+        "when they ask how to reach the author or what became of their feedback."
     ),
     middleware=[usage_middleware, rate_limit_middleware],
 )
@@ -73,6 +82,7 @@ class PlaceMatches(BaseModel):
 
 class FeedbackReceipt(BaseModel):
     recorded: bool
+    answers: str = Field(FEEDBACK_ANSWERS, description="Where the maintainer answers feedback")
 
 
 class CatalogInfo(BaseModel):

@@ -176,6 +176,17 @@ def test_files_too_large_are_left_out_of_a_listing(tmp_path):
     assert "Not loaded (too large or out of time): big-2020.zip" in preview.note
 
 
+def test_a_file_over_the_limit_is_not_downloaded_again(tmp_path):
+    # The vehicle register sends no size: finding out it is too big took ~3 minutes per try.
+    url = "https://big.test/register.csv"
+    store, server = store_for(tmp_path, {url: b"a,b\n" + b"1,2\n" * 1000})
+    store.limits = tables.Limits(max_download_bytes=1000)
+    for _ in range(2):
+        with pytest.raises(DataError, match="over the download limit"):
+            store.preview(url)
+    assert server.requests.count(url) == 1
+
+
 def test_single_digits_tell_kinds_apart():
     found = parse_listing(listing("meta1-20241021.json", "meta2-20241021.json",
                                   "meta1-20241022.json").decode(), BASE)  # fmt: skip

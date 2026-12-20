@@ -476,12 +476,18 @@ SHP_SIDECARS = {"dbf", "shx", "prj", "cpg", "qix", "sbn", "sbx", "fix", "xml"}
 # nothing that reads remote services; the connection reaches no file outside the download.
 GEO_DRIVERS = ["ESRI Shapefile", "GeoJSON", "GPKG", "KML", "GML"]
 MAX_GEO_LAYERS = 20
+TOO_BIG_MEMORY_S = 24 * 3600  # how long a file found over the download limit is not retried
 SJTSK = "EPSG:5514"  # the Czech national grid, in metres: areas and lengths are measured in it
 
 
 def _spatial(raw: Path) -> duckdb.DuckDBPyConnection:
     """An in-memory connection with the spatial extension that can read only `raw`."""
-    con = duckdb.connect(config={"memory_limit": DUCKDB_MEMORY, "threads": 2})
+    config = {"memory_limit": DUCKDB_MEMORY, "threads": 2}
+    # Where the extension lives. Without it DuckDB looks in ~/.duckdb and fails outright when
+    # HOME is unset, as it is in the hosted container.
+    if extensions := os.environ.get("CZECH_DATA_AGENT_DUCKDB_EXTENSIONS"):
+        config["extension_directory"] = extensions
+    con = duckdb.connect(config=config)
     try:
         con.execute("LOAD spatial")
     except duckdb.Error:
@@ -969,6 +975,9 @@ class TableStore:
         self._locks: dict[str, threading.Lock] = {}
         self._local = threading.local()  # the current load's deadline, per thread
         self._guard = threading.Lock()
+        # URL -> when it was found over the download limit. A server that does not send the
+        # size makes us stream minutes of data to find out, so a retry fails at once instead.
+        self._too_big: dict[str, float] = {}
 
     def _left(self) -> float:
         """Seconds left for the load running in this thread."""
@@ -999,6 +1008,22 @@ class TableStore:
 
     def _download(self, url: str, dest: Path, meta: _Meta | None) -> httpx.Headers | None:
         """Stream `url` to `dest`; None when the server says our copy is still current."""
+        found = self._too_big.get(url)
+        if found is not None and time.monotonic() - found < TOO_BIG_MEMORY_S:
+            raise DataError(
+                "file is over the download limit (found on an earlier attempt; it is too big "
+                "to load here, so retrying will not help)"
+            )
+        try:
+            return self._download_retrying(url, dest, meta)
+        except DataError as e:
+            if "over the download limit" in str(e):
+                self._too_big[url] = time.monotonic()
+            raise
+
+    def _download_retrying(
+        self, url: str, dest: Path, meta: _Meta | None
+    ) -> httpx.Headers | None:
         headers = {}
         if meta and meta.etag:
             headers["If-None-Match"] = meta.etag
