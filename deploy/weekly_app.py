@@ -36,6 +36,7 @@ SUNDAY = modal.Cron("0 2 * * 0", timezone="Europe/Prague")
 REGION = "eu"
 CORES = 4  # physical, so 8 threads
 VERSIONS_KEPT = 2
+SAVE_EVERY = 50_000
 GPUS = 2  # an L4 embeds ~50 headers a second; a week brings about 20 000
 
 
@@ -147,10 +148,14 @@ class RemoteEmbedder:
 
     name = MODEL
 
-    def __init__(self) -> None:
-        self.count = 0
+    def __init__(self, save) -> None:
+        self.count = self.saved = 0
+        self.save = save  # called every SAVE_EVERY texts, so a run that dies keeps the vectors
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        if self.count - self.saved >= SAVE_EVERY:
+            self.save()
+            self.saved = self.count
         self.count += len(texts)
         parts = [texts[i : i + 128] for i in range(0, len(texts), 128)]
         return [v for part in Embedder().embed.map(parts) for v in part.tolist()]
@@ -209,7 +214,7 @@ def desky(
     shutil.rmtree(data, ignore_errors=True)
     _load_state(data)
     _log(f"state loaded in {time.monotonic() - started:.0f} s")
-    embedder = RemoteEmbedder()
+    embedder = RemoteEmbedder(lambda: _save_state(data))
     report = run_update(
         data,
         _log,
