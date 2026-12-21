@@ -36,6 +36,7 @@ SUNDAY = modal.Cron("0 2 * * 0", timezone="Europe/Prague")
 REGION = "eu"
 CORES = 4  # physical, so 8 threads
 VERSIONS_KEPT = 2
+GPUS = 4  # an L4 embeds ~50 headers a second; four cost the same and finish sooner
 
 
 def _requirements() -> list[str]:
@@ -124,7 +125,7 @@ def _publish(files: list[Path], base: Path, root: Path, volume: modal.Volume) ->
 # ── úřední desky ─────────────────────────────────────────────────────────────────────────────
 
 
-@app.cls(image=gpu_image, gpu="L4", timeout=1800, scaledown_window=60, max_containers=1)
+@app.cls(image=gpu_image, gpu="L4", timeout=1800, scaledown_window=60, max_containers=GPUS)
 class Embedder:
     @modal.enter()
     def load(self) -> None:
@@ -151,7 +152,8 @@ class RemoteEmbedder:
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         self.count += len(texts)
-        return Embedder().embed.remote(texts).tolist()
+        parts = [texts[i : i + 128] for i in range(0, len(texts), 128)]
+        return [v for part in Embedder().embed.map(parts) for v in part.tolist()]
 
 
 STATE_FILES = ("desky.sqlite", "embeddings.sqlite", "boards.json", "discovered.json", "nkod.trig")
