@@ -20,7 +20,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import modal
@@ -161,7 +161,14 @@ class RemoteEmbedder:
         return [v for part in Embedder().embed.map(parts) for v in part.tolist()]
 
 
-STATE_FILES = ("desky.sqlite", "embeddings.sqlite", "boards.json", "discovered.json", "nkod.trig")
+STATE_FILES = (
+    "desky.sqlite",
+    "embeddings.sqlite",
+    "boards.json",
+    "discovered.json",
+    "nkod.trig",
+    "harvested.txt",
+)
 
 
 def _load_state(data: Path) -> None:
@@ -223,12 +230,14 @@ def desky(
         workers=2 * CORES,
         harvest_processes=CORES,
         documents_batch=5000,
+        harvest_every=timedelta(hours=12),  # Modal restarts a preempted run from the start
         documents_seconds=documents_hours * 3600,
         checkpoint=lambda: _save_state(data),
     )
     _save_state(data)
     _log(f"embedded {embedder.count} texts")
-    failed = [k for k in ("harvest", "documents", "index") if "error" in report[k]]
+    # without the board list or new boards the rest is still worth publishing
+    failed = [k for k in report["failed"] if k in ("harvest", "documents", "index")]
     if failed:
         raise RuntimeError(f"not published, these steps failed: {', '.join(failed)}")
     if publish:
