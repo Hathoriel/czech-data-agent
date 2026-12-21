@@ -32,6 +32,8 @@ DESKY_REF = os.environ.get("DESKY_REF", "master")
 ROOT = Path(__file__).resolve().parent.parent
 MODEL = "Qwen/Qwen3-Embedding-0.6B"
 SUNDAY = modal.Cron("0 2 * * 0", timezone="Europe/Prague")
+# Czech sites answer faster and time out less often than from the US (15 % surcharge).
+REGION = "eu"
 CORES = 4  # physical, so 8 threads
 VERSIONS_KEPT = 2
 
@@ -185,6 +187,7 @@ def _save_state(data: Path) -> None:
     memory=8192,
     timeout=10 * 3600,
     schedule=SUNDAY,
+    region=REGION,
     max_containers=1,
     retries=modal.Retries(max_retries=1, initial_delay=60.0),
     volumes={DESKY: desky_volume, STATE: state_volume},
@@ -211,6 +214,7 @@ def desky(
         documents_limit=documents_limit,
         embedder=embedder,
         workers=2 * CORES,
+        harvest_processes=CORES,
         documents_batch=5000,
         documents_seconds=documents_hours * 3600,
         checkpoint=lambda: _save_state(data),
@@ -239,6 +243,7 @@ def desky(
     memory=8192,
     timeout=8 * 3600,
     schedule=SUNDAY,
+    region=REGION,
     max_containers=1,
     retries=modal.Retries(max_retries=1, initial_delay=60.0),
     volumes={CATALOG: catalog_volume, "/usage": usage.read_only()},
