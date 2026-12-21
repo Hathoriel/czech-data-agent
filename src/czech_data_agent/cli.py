@@ -403,7 +403,11 @@ def publish(
         data_ref = data.oid
         typer.echo(f"Data: {dataset} @ {data_ref[:8]}")
     env = {**os.environ, "CODE_REF": ref, "DATA_REF": data_ref, "DATASET": dataset}
-    subprocess.run(["uvx", "modal", "deploy", "deploy/modal_app.py"], cwd=root, env=env, check=True)
+    # recreate: clients keep streams open for up to 10 minutes and only one container may run, so
+    # with the default rolling strategy the new one waits for the old and every caller with it.
+    # Calls in progress are retried on the new container.
+    deploy = ["uvx", "modal", "deploy", "--strategy", "recreate", "deploy/modal_app.py"]
+    subprocess.run(deploy, cwd=root, env=env, check=True)
     if host := _oracle_host():
         typer.echo(f"Oracle: installing {ref[:8]} on {host}")
         # A copy: the checkout inside may change the script while bash still reads it.
