@@ -418,16 +418,19 @@ WORKER = Path(__file__).resolve().parents[2] / "deploy" / "cloudflare"
 PUBLIC_MCP_URL = "https://mcp.czech-open-data.workers.dev/mcp"
 
 
-def write_worker_snapshot() -> Path:
+def write_worker_snapshot(desky: bool = True) -> Path:
     """deploy/cloudflare/static.json: the handshake, lists and landing page the Worker serves
-    without waking Modal. Written from this code, so it matches what the server answers."""
+    without waking Modal. Written from this code, so it matches what the server answers.
+    desky=False keeps the committed answers of the úřední desky server."""
     import json
 
     from .hosting import static_responses
 
     path = WORKER / "static.json"
     snapshot = static_responses(PUBLIC_MCP_URL)
-    snapshot["desky"] = _desky_snapshot()
+    snapshot["desky"] = (
+        _desky_snapshot() if desky else json.loads(path.read_text(encoding="utf-8"))["desky"]
+    )
     path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=1, sort_keys=True) + "\n")
     return path
 
@@ -454,6 +457,13 @@ def _desky_snapshot() -> dict:
         text=True,
     )
     return json.loads(out)
+
+
+@app.command("snapshot")
+def snapshot() -> None:
+    """Rewrite deploy/cloudflare/static.json after a change to a tool or the instructions,
+    without deploying; tests/test_hosting.py checks it is current."""
+    typer.echo(f"Snapshot: {write_worker_snapshot(desky=False)}")
 
 
 @app.command("publish-worker")

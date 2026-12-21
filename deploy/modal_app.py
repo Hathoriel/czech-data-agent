@@ -101,6 +101,8 @@ image = (
     # Its index needs SQLite 3.43+ (FTS5 contentless_unindexed), newer than the image's.
     .pip_install("pysqlite3-binary")
     .run_function(_download_data)
+    # Written into the usage and feedback logs. Last, so a new commit rebuilds nothing above.
+    .env({"CZECH_DATA_AGENT_CODE_REF": CODE_REF, "UREDNI_DESKY_CODE_REF": DESKY_REF})
 )
 
 app = modal.App("czech-open-data", image=image)
