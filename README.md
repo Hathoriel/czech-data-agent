@@ -168,6 +168,9 @@ and the landing page from a snapshot of the server's answers (`static.json`), so
 reach the server. The Hugging Face dataset
 [`Hathoriel/czech-data-agent-index`](https://huggingface.co/datasets/Hathoriel/czech-data-agent-index)
 holds a prebuilt index for running your own copy.
+GitHub Actions does that every morning when something was merged ([`deploy/release.py`](deploy/release.py)):
+tests, a staging copy, real questions to it, production, the same questions again, and the last good
+version back if they fail.
 Each caller gets 60 catalog calls and 20 data calls per minute, and at most 4 downloads or
 queries run at once (`CZECH_DATA_AGENT_RATE_*` to change).
 
