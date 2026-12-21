@@ -36,7 +36,7 @@ SUNDAY = modal.Cron("0 2 * * 0", timezone="Europe/Prague")
 REGION = "eu"
 CORES = 4  # physical, so 8 threads
 VERSIONS_KEPT = 2
-GPUS = 4  # an L4 embeds ~50 headers a second; four cost the same and finish sooner
+GPUS = 2  # an L4 embeds ~50 headers a second; a week brings about 20 000
 
 
 def _requirements() -> list[str]:
