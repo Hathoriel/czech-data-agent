@@ -38,6 +38,12 @@ def enabled() -> bool:
     return os.environ.get("CZECH_DATA_AGENT_USAGE", "on").lower() not in {"off", "0", "false"}
 
 
+def code_version() -> str | None:
+    """The commit the server runs (deploy/modal_app.py sets it), so that feedback can be told
+    apart from what a later version already fixed."""
+    return (os.environ.get("CZECH_DATA_AGENT_CODE_REF") or "")[:12] or None
+
+
 def usage_dir() -> Path:
     from .service import DATA_DIR
 
@@ -160,6 +166,7 @@ async def usage_middleware(ctx: Any, call_next: Any) -> Any:
                     "client": _client_name(ctx),
                     "session": _session(ctx),
                     "caller": caller_id(ctx),
+                    "code": code_version(),
                 }
             )
         except Exception as e:

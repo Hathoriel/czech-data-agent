@@ -128,3 +128,10 @@ def test_sessions_without_a_session_header_are_split_by_pauses():
     ]
     s = usage.summarize(events)
     assert s["sessions"] == 2 and s["feedback_share"] == 0.5
+
+
+def test_the_log_names_the_commit_the_server_runs(monkeypatch):
+    monkeypatch.delenv("CZECH_DATA_AGENT_CODE_REF", raising=False)
+    assert usage.code_version() is None
+    monkeypatch.setenv("CZECH_DATA_AGENT_CODE_REF", "0123456789abcdef")
+    assert usage.code_version() == "0123456789ab"
