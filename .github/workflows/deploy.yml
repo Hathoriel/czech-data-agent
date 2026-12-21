@@ -1,15 +1,26 @@
 name: deploy
-# Deploys the public server: Modal (both MCP servers) + the Cloudflare Worker in front of it.
-# Run by hand from the Actions tab. Secrets: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET
-# (`modal token new`), CLOUDFLARE_API_TOKEN ("Edit Cloudflare Workers" template),
-# CLOUDFLARE_ACCOUNT_ID.
+# Every morning: deploys what was merged to either server, if anything (deploy/release.py): Modal
+# (both MCP servers) + the Cloudflare Worker in front of it. A version that does not work on a
+# staging copy never reaches production; one that breaks production is rolled back.
+# Secrets: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET (`modal token new`), CLOUDFLARE_API_TOKEN
+# ("Edit Cloudflare Workers" template), CLOUDFLARE_ACCOUNT_ID.
 on:
+  schedule:
+    - cron: "37 4 * * *" # an hour before mcp-feedback looks for failed deploys to fix
   workflow_dispatch:
     inputs:
       desky_ref:
         description: "uredni-desky commit or branch to serve at /desky"
         default: master
         required: true
+      force:
+        description: "deploy even without changes or after failures"
+        type: boolean
+        default: false
+      staging_only:
+        description: "only try it on the staging copy"
+        type: boolean
+        default: false
 
 concurrency:
   group: deploy
@@ -17,43 +28,47 @@ concurrency:
 
 permissions:
   contents: write # commits the refreshed Worker snapshot
+  deployments: write # remembers which version works
+  issues: write # reports a failed deploy
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    env:
-      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
-      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      UREDNI_DESKY_REPO: ${{ github.workspace }}/uredni-desky
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
           path: czech-data-agent
-          fetch-depth: 0 # publish checks the commit is on the remote
+          fetch-depth: 0 # publish checks the commit is on the remote; rollback needs the old one
       - uses: actions/checkout@v4
         with:
           repository: Hathoriel/uredni-desky
-          ref: ${{ inputs.desky_ref }}
+          ref: ${{ inputs.desky_ref || 'master' }}
           path: uredni-desky
+          fetch-depth: 0
       - uses: astral-sh/setup-uv@v6
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Tests
+      - run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils tesseract-ocr tesseract-ocr-ces
+      - name: Release
         working-directory: czech-data-agent
-        run: uv sync --frozen && uv run pytest -q --deselect tests/test_hosting.py::test_worker_snapshot_matches_the_server
-      - name: Deploy Modal + Worker
-        working-directory: czech-data-agent
-        run: |
-          export DESKY_REF=$(git -C ../uredni-desky rev-parse HEAD)
-          uv run czech-data-agent publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 deploy/release.py ../uredni-desky ${{ inputs.force && '--force' || '' }} ${{ inputs.staging_only && '--staging-only' || '' }}
       - name: Commit the Worker snapshot
+        if: github.ref == 'refs/heads/main'
         working-directory: czech-data-agent
         run: |
           git diff --quiet deploy/cloudflare/static.json && exit 0
           git config user.name "github-actions[bot]"
           git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Worker snapshot after deploy" && git push
+          cp deploy/cloudflare/static.json "$RUNNER_TEMP/static.json"
+          git checkout -q --force main && git pull -q --ff-only
+          cp "$RUNNER_TEMP/static.json" deploy/cloudflare/static.json
+          git diff --quiet deploy/cloudflare/static.json && exit 0
+          git commit -qam "Worker snapshot after deploy" && git push

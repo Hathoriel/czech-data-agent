@@ -27,6 +27,8 @@ CODE_REF = os.environ.get("CODE_REF", "main")
 DESKY_REPO = "https://github.com/Hathoriel/uredni-desky"
 DESKY_REF = os.environ.get("DESKY_REF", "master")
 DATA_REF = os.environ.get("DATA_REF", "main")
+# deploy/release.py tries every version as czech-open-data-staging first.
+APP_NAME = os.environ.get("MODAL_APP_NAME", "czech-open-data")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -102,13 +104,19 @@ image = (
     .pip_install("pysqlite3-binary")
     .run_function(_download_data)
     # Written into the usage and feedback logs. Last, so a new commit rebuilds nothing above.
-    .env({"CZECH_DATA_AGENT_CODE_REF": CODE_REF, "UREDNI_DESKY_CODE_REF": DESKY_REF})
+    .env(
+        {
+            "CZECH_DATA_AGENT_CODE_REF": CODE_REF,
+            "UREDNI_DESKY_CODE_REF": DESKY_REF,
+            "MODAL_APP_NAME": APP_NAME,  # this module is imported again in the container
+        }
+    )
 )
 
-app = modal.App("czech-open-data", image=image)
+app = modal.App(APP_NAME, image=image)
 # The usage log outlives the container (`czech-data-agent stats --hosted` reads it). One container
 # at most, so one writer per file.
-usage = modal.Volume.from_name("czech-open-data-usage", create_if_missing=True)
+usage = modal.Volume.from_name(f"{APP_NAME}-usage", create_if_missing=True)
 # Index versions, one folder each, and CURRENT naming the newest. Written by deploy/push_index.py.
 index_volume = modal.Volume.from_name("czech-open-data-index", create_if_missing=True)
 INDEX = Path("/index")
@@ -209,15 +217,31 @@ class Server:
                 print(f"startup: úřední desky not served: {error!r}")
                 self.desky = None
 
-    @modal.asgi_app(label="czech-open-data")
+    @modal.asgi_app(label=APP_NAME)
     def serve(self):
         from czech_data_agent.hosting import http_app
 
         if self.desky is None:
-            return http_app()
+            return named(http_app())
         from uredni_desky.server import http_app as desky_app
 
-        return Combined(http_app(), desky_app())
+        return named(Combined(http_app(), desky_app()))
+
+
+def named(asgi):
+    """Every answer says which build made it: X-Release, checked by deploy/check_live.py."""
+    refs = os.environ["CZECH_DATA_AGENT_CODE_REF"], os.environ["UREDNI_DESKY_CODE_REF"]
+    header = (b"x-release", "-".join(ref[:12] for ref in refs).encode())
+
+    async def app(scope, receive, send):
+        async def send_named(message):
+            if message["type"] == "http.response.start":
+                message = {**message, "headers": [*message.get("headers", []), header]}
+            await send(message)
+
+        await asgi(scope, receive, send_named)
+
+    return app
 
 
 def _open_desky(data: Path) -> None:
