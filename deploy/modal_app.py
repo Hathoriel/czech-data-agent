@@ -1,8 +1,8 @@
 """The public MCP server on Modal: `czech-data-agent publish` runs `modal deploy` on this file.
 
 The image installs the server from GitHub at CODE_REF and bakes in the embedding model.
-The index is built on the maintainer's Mac every night (`refresh --push`, deploy/launchd) and
-uploaded as a new version to the `czech-open-data-index` volume.
+The index is rebuilt every Sunday by deploy/weekly_app.py, as a new version on the
+`czech-open-data-index` volume.
 Each server container copies the newest version to its disk when it starts, so callers never see
 half a rebuild; until the first refresh it uses the index baked in from the Hugging Face dataset
 at DATA_REF. Containers scale to zero when idle; one container serves every caller (the rate
@@ -10,8 +10,7 @@ limiter keeps its counts in memory).
 
 The same container also serves the úřední desky MCP server (github.com/Hathoriel/uredni-desky)
 at /uredni-desky/mcp: it uses the same embedding model, so the model is loaded once for both.
-Its data is a snapshot pushed from the Mac every night to the `uredni-desky-index` volume
-(`uredni-desky publish`) and is read straight from the volume, without a copy.
+Its data is a snapshot on the `uredni-desky-index` volume, from the same weekly run, and is read straight from the volume, without a copy.
 """
 
 import os
