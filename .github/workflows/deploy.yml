@@ -1,6 +1,6 @@
 name: deploy
 # Every morning: deploys what was merged to either server, if anything (deploy/release.py): Modal
-# (both MCP servers) + the Cloudflare Worker in front of it. A version that does not work on a
+# (both MCP servers, the weekly data runs) + the Cloudflare Worker in front of it. A version that does not work on a
 # staging copy never reaches production; one that breaks production is rolled back.
 # Secrets: MODAL_TOKEN_ID, MODAL_TOKEN_SECRET (`modal token new`), CLOUDFLARE_API_TOKEN
 # ("Edit Cloudflare Workers" template), CLOUDFLARE_ACCOUNT_ID.

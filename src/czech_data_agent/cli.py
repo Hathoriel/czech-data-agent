@@ -114,7 +114,7 @@ def refresh(
     ),
 ):
     """Rebuild everything if data.gov.cz has published a newer catalog. Safe to run from cron:
-    deploy/launchd runs `refresh --push` every night on the maintainer's Mac."""
+    deploy/weekly_app.py runs it every Sunday on Modal."""
     paths = Paths()
     current = _read_info(paths).get("catalog_published_at")
     try:
@@ -408,6 +408,8 @@ def publish(
     # Calls in progress are retried on the new container.
     deploy = ["uvx", "modal", "deploy", "--strategy", "recreate", "deploy/modal_app.py"]
     subprocess.run(deploy, cwd=root, env=env, check=True)
+    # Rolling here: a weekly run in progress finishes on the old version.
+    subprocess.run(["uvx", "modal", "deploy", "deploy/weekly_app.py"], cwd=root, env=env, check=True)
     if host := _oracle_host():
         typer.echo(f"Oracle: installing {ref[:8]} on {host}")
         # A copy: the checkout inside may change the script while bash still reads it.

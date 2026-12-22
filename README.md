@@ -93,8 +93,8 @@ and return a `source.citation` for the answer.
 data.gov.cz republishes the dump daily. `uv run czech-data-agent refresh` checks its
 `Last-Modified` header and rebuilds only when it changed; embeddings are cached by text hash, so a
 daily rebuild embeds only new or edited entries (seconds to a few minutes). The public server's
-index is rebuilt every morning on the maintainer's Mac and uploaded with `refresh --push`
-([`deploy/launchd`](deploy/launchd), `install.sh`); for your own copy, run it from cron, e.g.
+index is rebuilt every Sunday on Modal ([`deploy/weekly_app.py`](deploy/weekly_app.py), which also
+updates the úřední desky server's data); for your own copy, run it from cron, e.g.
 `15 6 * * * cd /path/to/czech-data-agent && uv run czech-data-agent refresh`. The `catalog_info`
 tool reports when the catalog was published and indexed. Each refresh also records what changed
 since the previous snapshot (the dump has no modification dates), profiles new datasets and
@@ -102,7 +102,7 @@ rebuilds the place register and area figures. It also loads the distributions ca
 most (and those area figures come from) into `data/warm/`, which `--push` ships with the index:
 a server that just woke up copies those instead of downloading and parsing them
 (`czech-data-agent warm`). Profiles made before code-list values existed are made again a few
-hundred a night (`profile --upgrade` does all at once).
+hundred a run (`profile --upgrade` does all at once).
 
 Design decisions are recorded in [`docs/adr/`](docs/adr/) and the domain vocabulary in [`GLOSSARY.md`](GLOSSARY.md).
 
