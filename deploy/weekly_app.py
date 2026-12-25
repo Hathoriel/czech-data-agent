@@ -1,6 +1,6 @@
-"""The weekly data runs on Modal: `modal deploy deploy/weekly_app.py` (deploy.yml does it).
+"""The data runs on Modal: `modal deploy deploy/weekly_app.py` (deploy.yml does it).
 
-Every Sunday night two scheduled functions rebuild the data the public server reads:
+Two functions rebuild the data the public server reads. They have no schedule, run them by hand:
 
 - `desky`: new and removed notices, their documents (OCR included), a new index. It works on a
   local copy of the store, saved to the `uredni-desky-state` volume after the harvest and after
@@ -31,7 +31,6 @@ CODE_REF = os.environ.get("CODE_REF", "main")
 DESKY_REF = os.environ.get("DESKY_REF", "master")
 ROOT = Path(__file__).resolve().parent.parent
 MODEL = "Qwen/Qwen3-Embedding-0.6B"
-SUNDAY = modal.Cron("0 2 * * 0", timezone="Europe/Prague")
 # Czech sites answer faster and time out less often than from the US (15 % surcharge).
 REGION = "eu"
 CORES = 4  # physical, so 8 threads
@@ -200,7 +199,6 @@ def _save_state(data: Path) -> None:
     cpu=CORES,
     memory=8192,
     timeout=10 * 3600,
-    schedule=SUNDAY,
     region=REGION,
     max_containers=1,
     retries=modal.Retries(max_retries=1, initial_delay=60.0),
@@ -258,7 +256,6 @@ def desky(
     cpu=2,
     memory=8192,
     timeout=8 * 3600,
-    schedule=SUNDAY,
     region=REGION,
     max_containers=1,
     retries=modal.Retries(max_retries=1, initial_delay=60.0),
